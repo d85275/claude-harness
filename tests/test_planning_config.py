@@ -309,7 +309,9 @@ class PlanCommandTextTest(unittest.TestCase):
     def test_plan_keeps_the_owner_gate(self):
         t = read("commands/plan.md")
         self.assertIn("Do not start implementation in this command", t)
-        self.assertIn("the findings file (and research folder) is the only thing written before approval", t)
+        # CH-35: the plan draft and the review file join the findings file and research folder
+        self.assertIn("the plan draft, the findings file, the research folder and the review file "
+                      "are the only things written before approval", t)
         self.assertIn("Commit nothing", t)
         self.assertIn("After approval, write the contract down", t)
 
@@ -320,7 +322,8 @@ class PlanCommandTextTest(unittest.TestCase):
 
     def test_review_file_is_only_mentioned(self):
         t = read("commands/plan.md")
-        self.assertIn("this command does not write it", t)
+        # CH-35: /plan-review writes the review file; /plan itself does not
+        self.assertIn("`/plan-review` writes it (step 5), not you", t)
 
 
 class TemplateTest(unittest.TestCase):

@@ -11,6 +11,7 @@ TIERS = {
     "reviewer": ("sonnet", "high"),
     "silent-failure-hunter": ("sonnet", "high"),
     "high-risk-reviewer": ("opus", "high"),
+    "plan-reviewer": ("opus", "high"),
 }
 
 
@@ -159,6 +160,65 @@ class FilesAndShellTextTest(unittest.TestCase):
                     text = f.read()
                 self.assertNotIn("--root .", text.replace(self.paragraph(rel)[1], ""))
                 self.assertNotIn("--root <your worktree>", text)
+
+
+class PlanReviewTextTest(unittest.TestCase):
+    """CH-35: the plan reviewer is read-only, has all seven checks and the three finding groups;
+    /plan-review saves its report to planning.reviewPath; /plan gates tickets on the review."""
+
+    def read(self, rel):
+        with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+            return f.read()
+
+    def test_agent_tools_and_checks(self):
+        path = os.path.join(ROOT, "agents", "plan-reviewer.md")
+        tools = [t.strip() for t in frontmatter(path)["tools"].split(",")]
+        self.assertEqual(tools, ["Read", "Grep", "Glob", "Bash"])
+        text = self.read("agents/plan-reviewer.md")
+        for n, word in enumerate(("Coverage", "Twins", "Size", "Dependencies and waves",
+                                  "Review levels", "Findings citations", "Production actions"), 1):
+            self.assertIn(f"{n}. **{word}.**", text)
+        self.assertIn("tickets.twinPlatforms", text)
+        for group in ("**Must-fix**", "**Should-fix**", "**Nit**"):
+            self.assertIn(group, text)
+        self.assertIn("never write the review file", text)
+
+    def test_command_names_review_path_and_groups(self):
+        text = self.read("commands/plan-review.md")
+        self.assertIn("planning.reviewPath", self.read("docs/planning.md"))
+        self.assertIn("reviewPath", text)
+        self.assertIn("plan-reviewer", text)
+        self.assertIn("Write tool", text)
+        self.assertIn("**must-fix**", text)
+        self.assertIn("**should-fix**", text)
+        self.assertIn("**nit**", text)
+
+    def test_plan_offers_review_and_gates_tickets(self):
+        text = self.read("commands/plan.md")
+        self.assertIn("--review", text)
+        self.assertIn("/plan-review", text)
+        self.assertIn("more than one task", text)
+        self.assertIn("No ticket is written until the owner has read the review and approved", text)
+        self.assertIn("have the owner explicitly waive it", text)
+
+    def test_plan_writes_a_draft_for_the_review(self):
+        text = self.read("commands/plan.md")
+        self.assertIn("first write the drafted contract to the plan location", text)
+        self.assertIn("`Status: draft, not approved`", text)
+        self.assertIn("by editing that same draft, then review again", text)
+        self.assertIn("first apply the owner's step 6 corrections to it, then change its status line to "
+                      "`Status: approved <yyyy-mm-dd>`", text)
+        self.assertIn("which stays as the record", text)
+        self.assertIn("writes no draft before approval", text)
+        self.assertIn("make the last line of this summary an offer to run the review", text)
+        self.assertLess(text.index("Draft the contract"), text.index("first write the drafted contract"))
+        self.assertIn("a draft written by `/plan` counts", self.read("commands/plan-review.md"))
+
+    def test_review_fallbacks(self):
+        self.assertIn("`git diff/log/show/grep`", self.read("agents/plan-reviewer.md"))
+        text = self.read("commands/plan-review.md")
+        self.assertIn("If Write is refused, show the whole report in the conversation", text)
+        self.assertIn("do not try another way to write it", text)
 
 
 if __name__ == "__main__":

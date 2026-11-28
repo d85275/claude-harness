@@ -49,11 +49,12 @@ Your main Claude Code session is the **coordinator**: it plans, starts the agent
 | Advanced implementer | Opus | The same, for high-risk tickets |
 | Reviewer | Sonnet | Reruns the tests and reads the diff; changes nothing |
 | High-risk reviewer | Opus (or Fable, if you opt in) | A stricter review for high-risk tickets |
+| Plan reviewer | Opus | Reads a drafted plan against the spec and the code before tickets are written; changes nothing |
 | Silent-failure hunter | Sonnet | Extra review for error handling: swallowed errors, silent fallbacks |
 
 A ticket is **high-risk** when it touches things like login, payments, deleting data, security or releases; you list your own categories. More about the agents: [docs/agents.md](docs/agents.md).
 
-Plans start from the code. Before it drafts a contract, `/plan` writes a findings file: where the code disagrees with the spec, then one entry per code area with file and line proof, and `UNVERIFIED` on anything it could not prove. Tickets link the entries they rely on. You choose where these files go with the `planning` setting; the format is in [docs/planning.md](docs/planning.md).
+Plans start from the code. Before it drafts a contract, `/plan` writes a findings file: where the code disagrees with the spec, then one entry per code area with file and line proof, and `UNVERIFIED` on anything it could not prove. Tickets link the entries they rely on. You choose where these files go with the `planning` setting; the format is in [docs/planning.md](docs/planning.md). For a plan with several tasks, `/plan --review` (or `/plan-review` later) has a fresh read-only agent check coverage, task size, waves, review levels and the findings citations before any ticket is written.
 
 ## Quickstart
 

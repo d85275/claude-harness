@@ -8,6 +8,7 @@ The plugin's agents, the model each one runs on, and how work is routed to them.
 | `implementer` | Sonnet / medium | Ordinary tickets |
 | `implementer-advanced` | Opus / high | Tickets marked high-risk |
 | `reviewer` | Sonnet / high | Ordinary tickets |
+| `plan-reviewer` | Opus / high | A drafted plan with more than one task, before tickets are written |
 | `silent-failure-hunter` | Sonnet / high | Error handling, offline, sync and recovery changes |
 | `high-risk-reviewer` | Opus / high; Fable if you set `highRiskReviewerModel` to `"fable"` | Identity, payments, deletion, security, shared contracts, releases |
 
@@ -17,6 +18,7 @@ The plugin's agents, the model each one runs on, and how work is routed to them.
 - **implementer-advanced**: the same rules for high-risk tickets, with extra care for guards, credentials, git hooks and release.
 - **reviewer**: read-only. Does not trust the implementer's report and judges only against the ticket's criteria.
 - **high-risk-reviewer**: read-only senior review for identity, payments, deletion, security, shared contracts and release.
+- **plan-reviewer**: read-only review of a plan and its findings file, not of a diff. Runs through `/plan-review` (or `/plan --review`), which saves its report to `planning.reviewPath`, since the agent has no Write tool. It runs on Opus because one missed plan defect is copied into every ticket built on it. Checks and report format: [planning.md](planning.md#plan-review).
 - **silent-failure-hunter**: read-only second look for swallowed errors, catch-all fallbacks, and "unknown" collapsed into a definite answer.
 
 ## Files and shell

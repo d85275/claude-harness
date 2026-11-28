@@ -10,9 +10,9 @@ Three paths come from the optional `planning` object in `.claude/harness.json` (
 |---|---|---|
 | `planning.findingsPath` | `docs/plans/<yyyy-mm-dd>-<slug>.findings.md` | The findings file described below. |
 | `planning.researchDir` | `docs/plans/<yyyy-mm-dd>-<slug>.research/` | Outside sources: one file per source, with its link and short quotes. |
-| `planning.reviewPath` | `docs/plans/<yyyy-mm-dd>-<slug>.review.md` | The plan review file. `/plan` does not write it. |
+| `planning.reviewPath` | `docs/plans/<yyyy-mm-dd>-<slug>.review.md` | The plan review file, written by `/plan-review` (see below). |
 
-The defaults sit next to the plan itself (`docs/plans/<yyyy-mm-dd>-<slug>.md`, when the project has no ticket tracker). The findings file and the research folder are the only files `/plan` writes before the owner approves; tickets are still written only after approval, and `/plan` commits nothing.
+The defaults sit next to the plan itself (`docs/plans/<yyyy-mm-dd>-<slug>.md`, when the project has no ticket tracker). The plan draft (only when a review runs), the findings file, the research folder and the review file are the only files written before the owner approves; tickets are still written only after approval, and `/plan` commits nothing.
 
 ## The findings file
 
@@ -48,6 +48,22 @@ The defaults sit next to the plan itself (`docs/plans/<yyyy-mm-dd>-<slug>.md`, w
 - **Change**: none planned.
 - **Evidence**: UNVERIFIED that the index is rebuilt on start; would be proved by reading `src/app/startup.py` or running the app with an empty cache.
 ```
+
+## Plan review
+
+A plan with more than one task can be reviewed before any ticket exists. `/plan` offers the review, and runs it when its arguments include `--review`; `/plan-review <plan or findings path>` runs it on its own, and again after the plan is revised. The coordinator launches the `plan-reviewer` agent (a fresh agent, read-only: Read, Grep, Glob and Bash), and writes its report to `planning.reviewPath` with the Write tool, because the agent has no Write tool.
+
+The agent checks, in order:
+
+1. **Coverage**: every requirement or decision in the spec maps to at least one task.
+2. **Twins**: with `tickets.twinPlatforms` set, each task on one platform has a twin on the other with the same scope and acceptance criteria.
+3. **Size**: one concern, one commit, one review; it suggests splits and merges.
+4. **Dependencies and waves**: no cycles, no task depending on a later one, no two parallel tasks editing the same function or file area.
+5. **Review levels**: each task's risk level against the Harness high-risk categories.
+6. **Findings citations**: a sample of entries opened at their `file:line` to see that the code says what the entry claims; unproven claims and contradictions each have an owner task or Unknown.
+7. **Production actions**: any task that tells an agent to deploy, publish, push or touch production.
+
+The report starts with a verdict (`PLAN OK`, `PLAN OK WITH NITS` or `PLAN NEEDS CHANGES`) and groups findings as **must-fix**, **should-fix** and **nit**, each with its location in the plan or findings file and the code or spec line it conflicts with. The review reads a file, so when it runs `/plan` first writes the drafted contract to the plan location (default `docs/plans/<yyyy-mm-dd>-<slug>.md`), marked `Status: draft, not approved`; fixes are edited into that same draft and it is reviewed again. After approval its status line reads `Status: approved <yyyy-mm-dd>`; with a ticket tracker the tickets are written from it and it stays as the record, without one it is the plan. A plan with no review writes no draft before approval. When a review ran, `/plan` writes no tickets until the owner has read it and approved; each must-fix item is fixed in the plan (and reviewed again) or explicitly waived by the owner. The review never writes tickets or commits.
 
 ## Linking from tickets
 
