@@ -4,6 +4,13 @@ All notable changes to the `dev-harness` plugin. The format follows [Keep a Chan
 
 A version's date is set when the owner tags the release; until then it reads `Unreleased`. Earlier versions were not tagged; their dates are commit dates. Ticket IDs in parentheses point at [`docs/tickets/`](docs/tickets/).
 
+## [Unreleased]
+
+### Added
+
+- **`/plan` records its findings with proof.** Before drafting the contract it writes a findings file: a list of contradictions between the code and the spec or plan, then numbered entries (`F1`, `F2`, ...) with file and line, what the code does today, what changes and the evidence; claims the code does not prove are marked `UNVERIFIED`, and the contract's Unknowns point to them. Outside sources go in a research folder. Tickets link the entries they rely on (a new optional `Plan findings:` line in the ticket template). Format: [docs/planning.md](docs/planning.md). (CH-34)
+- **New optional `planning` setting** in `harness.json`: `planning.findingsPath`, `planning.researchDir` and `planning.reviewPath`, path patterns with `<yyyy-mm-dd>` and `<slug>`. The defaults sit next to the plan (`docs/plans/<yyyy-mm-dd>-<slug>.findings.md`, ...). Absolute paths, `..` and wrong types are reported and fall back to the default. `dev-harness-config get planning` prints the merged object. (CH-34)
+
 ## [1.1.1] - 2026-11-26
 
 Fewer approval prompts during ticket work.

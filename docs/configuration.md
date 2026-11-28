@@ -1,6 +1,6 @@
 # Configuration (`.claude/harness.json`)
 
-The full reference for the plugin's settings file. The guard rules these settings change are described in [guards.md](guards.md). A complete example with every key is in [`templates/harness.json`](../templates/harness.json); the shared loader is `hooks/scripts/harness_config.py` (`DEFAULTS` there is the list of keys and defaults).
+The full reference for the plugin's settings file. The guard rules these settings change are described in [guards.md](guards.md). A complete example with every key is in [`templates/harness.json`](../templates/harness.json); the shared loader is `hooks/scripts/harness_config.py` (`DEFAULTS` there is the list of keys and defaults; the optional `planning` object has its own `PLANNING_DEFAULTS` and is not in the template).
 
 Every key is optional; a missing file means all defaults. Config files are merged, never overridden. The sources are `$CLAUDE_PROJECT_DIR/.claude/harness.json` (when present) and the nearest `.claude/harness.json` found walking up from the working directory, stopping at the repository root (first folder containing `.git`, a folder or a worktree file; without one, at `$CLAUDE_PROJECT_DIR` if inside it, else only the working directory). Without `CLAUDE_PROJECT_DIR`, every file up to the repository root counts. A file above the repository root is never loaded; the hook only warns that it exists. Each file loads on its own, so a broken one is reported (an unreadable file counts as present, not missing) while the others still apply. The result is never weaker than any single file: lists (`protectedPaths`, `protectedConfigs`, `askCommands`, `weakeningMarkers`) are unioned, `presets` and `disabledPresets` are unioned too (a nested file can switch a preset on but never off for the root; an explicit on beats an off from a different file, and within one file off wins), `pushPolicy` takes the strictest (`deny` > `ask` > `allow`), `checkWeakening` is on if any file says so, and the remaining keys take the root file's value, falling back to a nested file. So a stricter worktree config applies immediately, and a weaker one changes nothing. Identical copies produce no notice; differing ones produce one notice naming both files. Project globs match relative to each file's project folder as well as to the working directory.
 
@@ -22,6 +22,7 @@ Every key is optional. "Merge" says what happens when more than one file applies
 | `disabledPresets` | list of preset names | `[]` | union | Force device presets off. Within one file off wins; an "on" from another file beats it. |
 | `highRiskReviewerModel` | `"opus"` or `"fable"` | `"opus"` | root file | `/review` passes it as the model of `high-risk-reviewer`. |
 | `tickets` | object | see below | per key | Settings for the ticket board and the ticket commands. Each key below sits inside this object. |
+| `planning` | object | see below | per key | Where `/plan` writes its findings, research and review files. Not in `templates/harness.json`; the guard checks it but does not use it. |
 
 ### The `tickets` keys
 
@@ -44,13 +45,37 @@ Every key is optional. "Merge" says what happens when more than one file applies
 
 For `tickets.*` keys the first file that sets the key wins, the root file first, then a nested one.
 
+### The `planning` keys
+
+Path patterns relative to the project root. `/plan` fills in `<yyyy-mm-dd>` (today) and `<slug>` (a short name for the plan). The format of the files is in [planning.md](planning.md).
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `planning.findingsPath` | path pattern | `"docs/plans/<yyyy-mm-dd>-<slug>.findings.md"` | The findings file `/plan` writes before it drafts the contract: contradictions, then numbered entries with file:line proof. |
+| `planning.researchDir` | path pattern | `"docs/plans/<yyyy-mm-dd>-<slug>.research/"` | Folder for outside sources (docs, guidelines, store rules) with links and short quotes. |
+| `planning.reviewPath` | path pattern | `"docs/plans/<yyyy-mm-dd>-<slug>.review.md"` | The plan review file. Reserved for a plan review step; `/plan` does not write it. |
+
+As with `tickets.*`, the first file that sets a key wins, the root file first. A value that is not a non-empty string, an absolute path (`/x`, `~/x`, `C:\x`, also after leading spaces), one with a `..` part, a control character, `$` or a `%NAME%` variable, or a `scheme:` prefix such as `file:` is reported (the message shows at most 80 characters of the value) and the default is used; so is an unknown `planning.*` key, and a `planning` that is not an object. Without a `planning` object, `/plan` writes the findings next to the plan. `dev-harness-config get planning` prints the merged object as JSON.
+
+A project that keeps everything about a feature in one folder can say so:
+
+```json
+{
+  "planning": {
+    "findingsPath": "docs/features/<slug>/code-impact.md",
+    "researchDir": "docs/features/<slug>/research/",
+    "reviewPath": "docs/features/<slug>/plan-review.md"
+  }
+}
+```
+
 ## Errors in the config
 
-A malformed file, an unknown key, a bad regex or a value of the wrong type is never ignored silently. The hook still enforces the built-in rules, falls back to the default for the bad part (for the lists `protectedPaths`, `protectedConfigs`, `askCommands` and `weakeningMarkers` it keeps the valid entries and a bare string counts as a one-item list), and reports the problem three ways: on stderr, as `systemMessage` for the user, and as `additionalContext` for Claude (on a permission prompt it is also appended to the reason; on a block it is appended to the message). The warning says which project protections are not active. Example with every key: [`templates/harness.json`](../templates/harness.json). The shared loader is `hooks/scripts/harness_config.py`. A key repeated in one file is reported too (the last value is used). The `systemMessage` and `additionalContext` copy is shown once per session and config state (a marker file under the system temp folder, keyed by the problems, the files' mtimes and the session id). The marker is written only after output carrying the warning was printed, so a block or a desktop notification does not use it up. stderr still has it on every call. With no usable session id, or a marker folder that cannot be written or trusted (a file or symlink in its place, another owner), the warning is shown on every call.
+A malformed file, an unknown key, a bad regex or a value of the wrong type is never ignored silently. The hook still enforces the built-in rules, falls back to the default for the bad part (for the lists `protectedPaths`, `protectedConfigs`, `askCommands` and `weakeningMarkers` it keeps the valid entries and a bare string counts as a one-item list), and reports the problem three ways: on stderr, as `systemMessage` for the user, and as `additionalContext` for Claude (on a permission prompt it is also appended to the reason; on a block it is appended to the message). The warning says which project protections are not active. Example with every key (except the optional `planning` object): [`templates/harness.json`](../templates/harness.json). The shared loader is `hooks/scripts/harness_config.py`. A key repeated in one file is reported too (the last value is used). The `systemMessage` and `additionalContext` copy is shown once per session and config state (a marker file under the system temp folder, keyed by the problems, the files' mtimes and the session id). The marker is written only after output carrying the warning was printed, so a block or a desktop notification does not use it up. stderr still has it on every call. With no usable session id, or a marker folder that cannot be written or trusted (a file or symlink in its place, another owner), the warning is shown on every call.
 
 ## The `dev-harness-config` command
 
-`bin/dev-harness-config get <key>` prints one value of the merged config for the current directory (scalars plainly, lists and objects as JSON). Config warnings go to stderr with exit 1 (the value is still printed); an unknown key or bad usage exits 2. Commands use it because `CLAUDE_PLUGIN_ROOT` is not set in the Bash tool's environment.
+`bin/dev-harness-config get <key>` prints one value of the merged config for the current directory (scalars plainly, lists and objects as JSON). Config warnings go to stderr with exit 1 (the value is still printed); an unknown key or bad usage exits 2. Every key in the table works, `planning` included (`dev-harness-config get planning`), although the guard's own config leaves `planning` out. Commands use it because `CLAUDE_PLUGIN_ROOT` is not set in the Bash tool's environment.
 
 ## The ticket board commands
 

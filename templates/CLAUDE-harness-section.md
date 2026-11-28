@@ -2,7 +2,7 @@
 
 <!-- claude-harness reads this section. Keep it short and specific to this project. -->
 
-- **Plans / spec**: `<plan or spec path>`. Ticket IDs look like `{{example-id}}`.
+- **Plans / spec**: `<plan or spec path>`. Ticket IDs look like `{{example-id}}`. `/plan` writes its findings file (what the code does today, with file:line proof) next to the plan, or where `planning` in `.claude/harness.json` says.
 - **Handoff / progress doc**: `<handoff doc path>` - current state, active ticket, next step (`docs/STATUS.md` if you use it that way).
 - **Evidence**: goes in the ticket file ("Evidence at close") with real commands and results.
 - **Worktrees**: `.worktrees/<id-lowercase>` on `feature/<id-lowercase>`, from `{{integration-branch}}`. One commit per ticket, cherry-picked onto `{{integration-branch}}`.

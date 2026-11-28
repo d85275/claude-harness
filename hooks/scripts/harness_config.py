@@ -24,6 +24,11 @@ true if any source says true; presets (explicit on) and disabledPresets (explici
 are each unioned, but a name in both is on unless the same file lists it in both (then off);
 unknown preset names are reported and dropped; for the rest the root wins, falling back to nested files.
 `project_roots(cwd)` gives each loaded file's project folder, for matching relative globs.
+
+The optional `planning` object (paths `/plan` writes to) is checked like `tickets` (its problems are
+reported with the rest) but is not part of the guard's config: `load_config` and `load_all` return
+exactly the keys of DEFAULTS. `load_command_config(cwd)` adds the merged `planning` object (per key,
+first file wins, PLANNING_DEFAULTS otherwise) for `dev-harness-config`.
 """
 import copy
 import json
@@ -58,6 +63,13 @@ DEFAULTS = {
         "titleColumn": "",
         "notesFiles": [],
     },
+}
+
+# Path patterns relative to the project root; `/plan` fills in <yyyy-mm-dd> and <slug>.
+PLANNING_DEFAULTS = {
+    "findingsPath": "docs/plans/<yyyy-mm-dd>-<slug>.findings.md",
+    "researchDir": "docs/plans/<yyyy-mm-dd>-<slug>.research/",
+    "reviewPath": "docs/plans/<yyyy-mm-dd>-<slug>.review.md",
 }
 
 PUSH_POLICIES = ("ask", "deny", "allow")
@@ -248,8 +260,44 @@ def _apply(raw, rules, given, prefix, errors):
                     given[key] = _known_presets(name, given[key], errors)
             else:
                 errors.append(f"{name!r} must be {expected}; using the default")
-        elif not (prefix == "" and key == "tickets"):
+        elif not (prefix == "" and key in ("tickets", "planning")):
             errors.append(f"unknown key {name!r}")
+
+
+def _shown(value):
+    """The value for an error message, cut to 80 characters."""
+    return repr(value) if len(value) <= 80 else repr(value[:80]) + "..."
+
+
+def _planning_path_problem(value):
+    """Why a `planning.*` value is not a usable project-relative path, or None."""
+    if not isinstance(value, str) or not value.strip():
+        return "must be a non-empty string (a path relative to the project root)"
+    if not value.isprintable():  # control and format characters (NUL, tab, newline, ...)
+        return f"must not contain control characters ({_shown(value)})"
+    path = value.strip()
+    if path.startswith(("/", "\\", "~")) or re.match(r"[A-Za-z]:", path) or os.path.isabs(path):
+        return f"must be relative to the project root, not absolute ({_shown(value)})"
+    if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", path):
+        return f"must be a plain path, not a URL or 'scheme:' form ({_shown(value)})"
+    if "$" in path or re.search(r"%[A-Za-z_][A-Za-z0-9_]*%", path):
+        return f"must not contain '$' or a '%NAME%' variable ({_shown(value)})"
+    if ".." in re.split(r"[\\/]", path):
+        return f"must not contain a '..' part ({_shown(value)})"
+    return None
+
+
+def _apply_planning(raw, given, errors):
+    for key, value in raw.items():
+        name = "planning." + key
+        if key not in PLANNING_DEFAULTS:
+            errors.append(f"unknown key {name!r}")
+            continue
+        problem = _planning_path_problem(value)
+        if problem:
+            errors.append(f"{name!r} {problem}; using the default")
+        else:
+            given[key] = value
 
 
 def _duplicate_messages(raw, dups):
@@ -314,6 +362,12 @@ def _load_file(path):
             _apply(raw["tickets"], _TICKETS, given["tickets"], "tickets.", errors)
         else:
             errors.append("'tickets' must be an object; using the defaults")
+    if "planning" in raw:
+        if isinstance(raw["planning"], dict):
+            given["planning"] = {}
+            _apply_planning(raw["planning"], given["planning"], errors)
+        else:
+            errors.append("'planning' must be an object; using the defaults")
     return given, raw, [f"{path}: {e}" if not e.startswith(path) else e for e in errors]
 
 
@@ -350,8 +404,20 @@ def _merge(sources):
     return cfg
 
 
-def load_all(cwd):
-    """(config, errors, roots). Never raises; roots are the project folders of loaded files."""
+def _merge_planning(sources):
+    """The `planning` object: for each key the first file (root first) that sets it wins."""
+    planning = dict(PLANNING_DEFAULTS)
+    for key in PLANNING_DEFAULTS:
+        for g in sources:
+            if key in g.get("planning", {}):
+                planning[key] = g["planning"][key]
+                break
+    return planning
+
+
+def load_all(cwd, planning=False):
+    """(config, errors, roots). Never raises; roots are the project folders of loaded files.
+    With planning=True the config also holds the merged `planning` object (not for the guard)."""
     errors = []
     try:
         paths, notices = locate(cwd)
@@ -367,11 +433,17 @@ def load_all(cwd):
             errors.append("configs differ; merged " + " and ".join(p for p, _ in loaded)
                           + " (union of protections, strictest pushPolicy)")
         roots = [os.path.dirname(os.path.dirname(p)) for p in paths]
-        return _merge(sources), errors, roots
+        cfg = _merge(sources)
+        if planning:
+            cfg["planning"] = _merge_planning(sources)
+        return cfg, errors, roots
     except Exception as e:  # never crash a hook: report and fall back to defaults
         errors.append(f"unexpected {type(e).__name__} while loading harness.json: {e}; using "
                       "defaults, so ALL project protections are NOT active")
-        return copy.deepcopy(DEFAULTS), errors, []
+        cfg = copy.deepcopy(DEFAULTS)
+        if planning:
+            cfg["planning"] = dict(PLANNING_DEFAULTS)
+        return cfg, errors, []
 
 
 def detection_roots(cwd):
@@ -407,6 +479,12 @@ def tickets_sources(cwd):
 
 def load_config(cwd):
     cfg, errors, _ = load_all(cwd)
+    return cfg, errors
+
+
+def load_command_config(cwd):
+    """load_config plus the merged `planning` object, for dev-harness-config. Never raises."""
+    cfg, errors, _ = load_all(cwd, planning=True)
     return cfg, errors
 
 

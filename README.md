@@ -53,6 +53,8 @@ Your main Claude Code session is the **coordinator**: it plans, starts the agent
 
 A ticket is **high-risk** when it touches things like login, payments, deleting data, security or releases; you list your own categories. More about the agents: [docs/agents.md](docs/agents.md).
 
+Plans start from the code. Before it drafts a contract, `/plan` writes a findings file: where the code disagrees with the spec, then one entry per code area with file and line proof, and `UNVERIFIED` on anything it could not prove. Tickets link the entries they rely on. You choose where these files go with the `planning` setting; the format is in [docs/planning.md](docs/planning.md).
+
 ## Quickstart
 
 1. In your project, run `/ticket-init` and answer its questions (ticket ID prefix, main branch, and so on). Add `docs/tickets/board.html` to `.gitignore`.

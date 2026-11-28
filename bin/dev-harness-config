@@ -5,7 +5,8 @@ Usage: dev-harness-config get <key>
 
 Loads the merged config for the current directory (honours CLAUDE_PROJECT_DIR,
 see docs/configuration.md) and prints the value of a top-level key: scalars
-plainly, lists and objects as JSON.
+plainly, lists and objects as JSON. `planning` (the paths /plan writes to) is
+one of the keys.
 
 Exit codes: 0 ok; 1 the value was printed but the config had warnings (written
 to stderr); 2 unknown key or bad usage.
@@ -22,7 +23,7 @@ def main(argv):
     if len(argv) != 3 or argv[1] != "get":
         sys.stderr.write("usage: dev-harness-config get <key>\n")
         return 2
-    cfg, errors = harness_config.load_config(os.getcwd())
+    cfg, errors = harness_config.load_command_config(os.getcwd())
     key = argv[2]
     if key not in cfg:
         sys.stderr.write(f"dev-harness-config: unknown key {key!r}\n")

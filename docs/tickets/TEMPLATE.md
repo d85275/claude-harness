@@ -14,6 +14,8 @@ Ticket IDs that must be integrated first, or `none`.
 
 What changes and why. What does not change (Don'ts).
 
+Plan findings: links to the plan's findings entries this ticket relies on (`<findings path>#f3`), or delete this line.
+
 ## Done criteria
 
 Observable results and the tests or checks that prove each one. A fix includes a test that fails before the fix.
