@@ -4,7 +4,9 @@ All notable changes to the `dev-harness` plugin. The format follows [Keep a Chan
 
 A version's date is set when the owner tags the release; until then it reads `Unreleased`. Earlier versions were not tagged; their dates are commit dates. Ticket IDs in parentheses point at [`docs/tickets/`](docs/tickets/).
 
-## [Unreleased]
+## [1.2.0] - 2026-11-29
+
+Evidence-based plans: a findings file with proof, and an optional review of the plan before tickets are written.
 
 ### Added
 
