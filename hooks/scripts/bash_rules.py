@@ -6,7 +6,9 @@ The shell text is read by shell_scan.py, and the push and config-write pass is S
 shell_check.py. The structural rule: the publish and redirect regexes read the full text, and
 scanner knowledge only removes a hit inside a proven data heredoc body (see ShellCheck.run).
 The credential, device-reset and always-ask rules drop such a hit the same way, from the same
-spans (DataText).
+spans (DataText). One narrow exception for the publish rule only (CH-37, search_text_only): a
+command that is a single read-only search, whose every publish hit lies inside its inert
+pattern argument, is not a publish.
 """
 import fnmatch
 import os
@@ -22,8 +24,8 @@ if _HERE not in sys.path:  # python3 -I omits it
     sys.path.insert(0, _HERE)
 import harness_config  # noqa: E402
 from shell_check import (DATA_TEXT_UNSAFE, DEFAULT_PROTECTED_CONFIGS,  # noqa: E402, F401
-                         GIT_OPTIONS_WITH_VALUE, SHADOWED_OWNER, _OPTS, ShellCheck,
-                         data_text_unsafe, outside_and_openings)
+                         GIT_OPTIONS_WITH_VALUE, PUBLISH_COMMANDS, SHADOWED_OWNER, _OPTS,
+                         ShellCheck, data_text_unsafe, outside_and_openings)
 import shell_scan  # noqa: E402
 from shell_scan import CheckTooLarge  # noqa: E402
 
@@ -260,7 +262,7 @@ def check(cmd, cfg, cwd, roots):
     except Exception as e:  # fail closed: a check that cannot decide asks
         return ("ask", f"Command could not be checked ({type(e).__name__}); approve manually. "
                 f"Command: {cmd[:200]}")
-    if shell.publish:
+    if shell.publish and not search_text_only(cmd, cfg, cwd, roots):
         policy = push_policy(cfg)
         if policy == "deny":
             return ("block", 'pushPolicy is "deny": git push and GitHub publishing (gh pr '
@@ -472,6 +474,186 @@ def push_policy(cfg):
     """The configured pushPolicy; anything unexpected counts as "ask" (fail closed)."""
     policy = cfg.get("pushPolicy", "ask")
     return policy if policy in PUSH_POLICIES else "ask"
+
+
+# --- CH-37: a publish named only in a search pattern -------------------------------------------
+# `grep -n "git push origin main" notes.md` searches for text; it does not push. The publish rule
+# (and only it) skips a command when all of this holds, and decides as before otherwise:
+# - the whole command is one simple command of inert words (INERT_PIECE: plain characters, '...',
+#   or "..." with no $, backtick, ! or escaping backslash) with spaces or tabs between them, and
+#   nothing else: no operator, redirect, newline, variable, glob, ~, braces or NAME= prefix;
+# - shell_scan reads it the same way (the same words, no heredoc, nothing dropped), and no
+#   DATA_TEXT_UNSAFE check holds for it (no #, ${, alias, hash, exec redirect...);
+# - its first word is a searcher, spelled exactly so (`grep`, `egrep`, `fgrep`, `rg`, `git grep`,
+#   `git log`), and every other word is an option on that searcher's list, its value, or a
+#   positional argument, so the pattern words are placed exactly: the -e/--regexp (git log:
+#   --grep) values, else the first positional argument;
+# - at least one publish regex hit, every hit lies wholly inside one pattern word, and ShellCheck
+#   finds no publish in the command with each pattern word replaced by `x`.
+# Any error on the way counts as "not only search text".
+INERT_PIECE = re.compile(
+    r"[A-Za-z0-9_./:@%+,=-]+"  # plain characters
+    r"|'[^']*'"  # single quotes: every character is literal
+    # double quotes with no expansion; a backslash only before a character it does not escape
+    # (bash and zsh keep `\|` as two characters), never before $ ` " \ ! or a newline
+    r"|\"(?:[^\"$`!\\\n\r]|\\[^\"$`!\\\n\r])*\"")
+GREP_GRAMMAR = {
+    "flags": "cEFGHhiIlLnoqrRsvwx", "numbers": "ABCm", "values": "", "pattern_short": "e",
+    "pattern_long": {"--regexp"}, "clusters": True, "digits": False, "positional_pattern": True,
+    "long_flags": {"--line-number", "--ignore-case", "--recursive", "--dereference-recursive",
+                   "--count", "--files-with-matches", "--files-without-match", "--fixed-strings",
+                   "--extended-regexp", "--basic-regexp", "--word-regexp", "--line-regexp",
+                   "--invert-match", "--with-filename", "--no-filename", "--only-matching",
+                   "--quiet", "--silent", "--no-messages"},
+    "long_glued": {"--include", "--exclude", "--exclude-dir", "--color", "--colour",
+                   "--max-count", "--context", "--after-context", "--before-context"},
+}
+RG_GRAMMAR = {  # no --pre, --pre-glob, -z/--search-zip, -f, -r or other value options
+    "flags": "cFHIilLnNoqsSuvwxa", "numbers": "ABCm", "values": "gtT", "pattern_short": "e",
+    "pattern_long": {"--regexp"}, "clusters": True, "digits": False, "positional_pattern": True,
+    "long_flags": {"--line-number", "--no-line-number", "--ignore-case", "--smart-case",
+                   "--case-sensitive", "--word-regexp", "--line-regexp", "--fixed-strings",
+                   "--files-with-matches", "--files-without-match", "--count", "--invert-match",
+                   "--only-matching", "--with-filename", "--no-filename", "--no-heading",
+                   "--heading", "--hidden", "--no-ignore", "--follow", "--text", "--quiet",
+                   "--vimgrep"},
+    "long_glued": {"--glob", "--iglob", "--type", "--type-not", "--color", "--max-count",
+                   "--context", "--after-context", "--before-context", "--max-depth"},
+}
+GIT_GREP_GRAMMAR = {  # no -O/--open-files-in-pager, -f, --and/--or/--not
+    "flags": "acEFGhHiIlLnoPvwz", "numbers": "ABCm", "values": "", "pattern_short": "e",
+    "pattern_long": set(), "clusters": True, "digits": False, "positional_pattern": True,
+    "long_flags": {"--cached", "--untracked", "--no-index", "--line-number", "--ignore-case",
+                   "--count", "--files-with-matches", "--name-only", "--files-without-match",
+                   "--word-regexp", "--extended-regexp", "--fixed-strings", "--basic-regexp",
+                   "--perl-regexp", "--invert-match", "--full-name", "--heading", "--break",
+                   "--null", "--only-matching", "--column", "--text"},
+    "long_glued": {"--max-count", "--context", "--after-context", "--before-context", "--color"},
+}
+GIT_LOG_GRAMMAR = {  # only --grep values are patterns; one option per word
+    "flags": "iEFPp", "numbers": "n", "values": "", "pattern_short": "",
+    "pattern_long": {"--grep"}, "clusters": False, "digits": True, "positional_pattern": False,
+    "long_flags": {"--oneline", "--all", "--regexp-ignore-case", "--extended-regexp",
+                   "--fixed-strings", "--perl-regexp", "--all-match", "--invert-grep",
+                   "--no-merges", "--merges", "--reverse", "--stat", "--name-only",
+                   "--name-status", "--patch", "--first-parent", "--decorate", "--no-decorate",
+                   "--graph", "--abbrev-commit", "--no-color"},
+    "long_glued": {"--max-count", "--format", "--pretty", "--since", "--until", "--date"},
+}
+SEARCHERS = {"grep": GREP_GRAMMAR, "egrep": GREP_GRAMMAR, "fgrep": GREP_GRAMMAR, "rg": RG_GRAMMAR}
+GIT_SEARCHERS = {"grep": GIT_GREP_GRAMMAR, "log": GIT_LOG_GRAMMAR}
+NUMBER = re.compile(r"[0-9]+")
+
+
+def inert_words(cmd):
+    """[(value, start, end)] for a command made only of inert words (INERT_PIECE pieces joined
+    into words, spaces or tabs between words), or None."""
+    words, i, n = [], 0, len(cmd)
+    while i < n:
+        if cmd[i] in " \t":
+            i += 1
+            continue
+        start, value = i, []
+        while i < n and cmd[i] not in " \t":
+            m = INERT_PIECE.match(cmd, i)
+            if not m:
+                return None
+            piece = m.group()
+            value.append(piece[1:-1] if piece[0] in "'\"" else piece)
+            i = m.end()
+        if cmd[start] == "=":  # zsh expands a word starting with =name to a path
+            return None
+        words.append(("".join(value), start, i))
+    return words or None
+
+
+def search_patterns(args, grammar):
+    """Indices in args (the words after the searcher) of the pattern words, or None when a word
+    is not on the grammar's lists, an option lacks its value, or there is no pattern."""
+    g = grammar
+    patterns, positional, i, only_positional = [], [], 0, False
+    while i < len(args):
+        w = args[i]
+        if only_positional or w == "-" or not w.startswith("-"):
+            positional.append(i)
+        elif w == "--":
+            only_positional = True
+        elif w.startswith("--"):
+            name, eq, _ = w.partition("=")
+            if name in g["pattern_long"]:
+                if not eq:
+                    i += 1
+                    if i >= len(args):
+                        return None
+                patterns.append(i)
+            elif not ((eq and name in g["long_glued"]) or (not eq and name in g["long_flags"])):
+                return None
+        elif g["digits"] and re.fullmatch(r"-[0-9]+", w):
+            pass
+        else:
+            letters = w[1:]
+            if not g["clusters"] and len(letters) > 1 and letters[0] in g["flags"]:
+                return None
+            for k, c in enumerate(letters):
+                if c in g["flags"] and (g["clusters"] or len(letters) == 1):
+                    continue
+                if c not in g["numbers"] + g["values"] + g["pattern_short"]:
+                    return None
+                value = letters[k + 1:]
+                if not value:  # the value is the next word
+                    i += 1
+                    if i >= len(args):
+                        return None
+                    value = args[i]
+                if c in g["numbers"] and not NUMBER.fullmatch(value):
+                    return None
+                if c in g["pattern_short"]:
+                    patterns.append(i)
+                break
+        i += 1
+    if not patterns and g["positional_pattern"] and positional:
+        patterns.append(positional[0])
+    return patterns or None
+
+
+def search_text_only(cmd, cfg, cwd, roots):
+    """Is every publish hit in cmd text inside the inert pattern of a read-only search (see the
+    CH-37 notes above)? False whenever it cannot tell, so the publish rule decides as before."""
+    try:
+        return _search_text_only(cmd, cfg, cwd, roots)
+    except Exception:
+        return False
+
+
+def _search_text_only(cmd, cfg, cwd, roots):
+    if "\x00" in cmd or len(cmd) > shell_scan.LONGEST_COMMAND or data_text_unsafe(cmd, cmd, []):
+        return False
+    words = inert_words(cmd)
+    if not words or shell_scan.shell_words(cmd) != [w for w, _, _ in words]:
+        return False
+    full, main, heredocs, spans, _ = shell_scan.scan_shell(cmd)
+    if full != cmd or main != cmd or heredocs or spans:
+        return False
+    raw = [cmd[a:b] for _, a, b in words]  # command names must be plain, unquoted words
+    if raw[0] in SEARCHERS:
+        grammar, first = SEARCHERS[raw[0]], 1
+    elif raw[0] == "git" and len(raw) > 1 and raw[1] in GIT_SEARCHERS:
+        grammar, first = GIT_SEARCHERS[raw[1]], 2
+    else:
+        return False
+    found = search_patterns([w for w, _, _ in words[first:]], grammar)
+    if not found:
+        return False
+    places = sorted({words[first + k][1:] for k in found})
+    hits = [m.span() for p in PUBLISH_COMMANDS for m in re.finditer(p, cmd, re.IGNORECASE)]
+    if not hits or not all(any(a <= s and e <= b for a, b in places) for s, e in hits):
+        return False
+    rest = cmd
+    for a, b in reversed(places):
+        rest = rest[:a] + "x" + rest[b:]
+    check = ShellCheck(dict(cfg, protectedConfigs=[]), cwd, roots)
+    check.run(rest)
+    return not check.publish
 
 
 def push_policy_files_changed(cwd):

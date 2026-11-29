@@ -488,10 +488,46 @@ gh pr checks 12
 gh run list
 === all=allow
 git diff --stat d47db42..289ab3b
-=== none=ask ask=ask deny=block allow=allow
+=== all=allow
 grep -rn 'git push' README.md
-=== none=ask ask=ask deny=block allow=allow
+=== all=allow
 rg 'gh pr create' -n
+=== all=allow
+grep -n "1.4.0 release\*\*\|git push origin main v1.4.0\|build the bundle from the tag" /work/app/docs/STATUS.md
+=== all=allow
+grep -n "git push origin main" docs/STATUS.md
+=== all=allow
+rg 'gh release create' docs
+=== all=allow
+git grep -n -e 'gh pr merge' -- docs
+=== all=allow
+git log --grep="git push" --oneline
+=== none=ask ask=ask deny=block allow=allow
+grep "$(git push)" notes.md
+=== none=ask ask=ask deny=block allow=allow
+grep "`git push`" notes.md
+=== none=ask ask=ask deny=block allow=allow
+eval grep 'git push' notes.md
+=== none=ask ask=ask deny=block allow=allow
+sh -c "grep x notes.md; git push"
+=== none=ask ask=ask deny=block allow=allow
+grep x notes.md && git push
+=== none=ask ask=ask deny=block allow=allow
+grep -l 'git push' notes.md | xargs git push
+=== none=ask ask=ask deny=block allow=allow
+grep 'git push' notes.md | sh
+=== none=ask ask=ask deny=block allow=allow
+cat <<'EOF' | sh
+grep x notes.md; git push
+EOF
+=== none=ask ask=ask deny=block allow=allow
+command grep 'git push' notes.md
+=== none=ask ask=ask deny=block allow=allow
+rg --pre 'git push' notes.md
+=== none=ask ask=ask deny=block allow=allow
+git grep -O'git push' x
+=== none=ask ask=ask deny=block allow=allow
+grep "a\\|git push" notes.md
 === none=ask ask=ask deny=block allow=allow
 echo 'remember: never git push from agents'
 === all=allow

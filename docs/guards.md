@@ -24,7 +24,7 @@ Blocks `cat`/`cp`/`grep`/... on keys, keystores, `.p8`, service-account JSON, `.
 
 ### Bash: publishing
 
-- **Stops:** `git push`, `gh pr create/merge`, `gh repo create/delete`, `gh release create`, `gh gist create` (and gh's `new` aliases).
+- **Stops:** `git push`, `gh pr create/merge`, `gh repo create/delete`, `gh release create`, `gh gist create` (and gh's `new` aliases). A plain search whose pattern names one (`grep -n "git push" notes.md`) passes; see inert search text under Push policy below.
 - **Ask or block:** Asks, blocks, or leaves it to your permission rules, as `pushPolicy` says (default: ask).
 - **Known gaps:** See Push policy below: variables, aliases, scripts, `gh api` and some other push forms are not detected.
 
@@ -162,7 +162,16 @@ A preset switches on automatically when a project root (the `CLAUDE_PROJECT_DIR`
 
 Turning on `"allow"` takes a change to `harness.json`. An Edit/Write of it asks, and so do the common shell writes to it (see the rules above). Whatever shell form was used, a push under `"allow"` still asks until the change is committed, and a commit is something you see. Permission deny rules (for example on `Bash(git push:*)`) are the hard boundary.
 
-Detection matches text, so it errs towards asking: under `"deny"` a command that merely mentions `git push` in quotes (a commit message, a `grep`) is blocked too; reword it or run it yourself. Plain data heredocs (`git commit -F - <<'EOF'`, `cat > notes.md <<'EOF'`, as described in the credential reads rule above, and only when none of the exemption-off conditions listed there holds) are not read as commands; every other heredoc body is, including one piped to a shell or interpreter. Not detected: shell variables, git aliases for push, scripts (`$G push`, `./release.sh`), `gh api` calls, `git lfs push`, `git subtree push` and `git send-pack`; add such scripts to `askCommands` and keep a permission deny rule.
+Detection matches text, so it errs towards asking: under `"deny"` a command that merely mentions `git push` in quotes (a commit message, an `echo`) is blocked too; reword it or run it yourself. Plain data heredocs (`git commit -F - <<'EOF'`, `cat > notes.md <<'EOF'`, as described in the credential reads rule above, and only when none of the exemption-off conditions listed there holds) are not read as commands; every other heredoc body is, including one piped to a shell or interpreter. Not detected: shell variables, git aliases for push, scripts (`$G push`, `./release.sh`), `gh api` calls, `git lfs push`, `git subtree push` and `git send-pack`; add such scripts to `askCommands` and keep a permission deny rule.
+
+**Inert search text.** One exception, for this rule only: a read-only search whose pattern names a publish (`grep -n "git push origin main" docs/STATUS.md`, `rg 'gh release create' docs`) is not a publish, under every `pushPolicy`. All of this must hold, or the command is matched as above:
+
+- the whole command is one simple command, and every word in it is inert: plain characters (letters, digits and `_ . / : @ % + , = -`, not starting with `=`), single-quoted text, or double-quoted text with no `$`, backtick or `!` and no backslash before `$`, backtick, `"`, `\` or a newline. A backslash before any other character (`"a\|b"`, `"v1\.2"`) is kept as two characters by bash and zsh, so grep's `\|` is allowed. A newline inside single quotes is literal text and allowed (`grep 'git<newline>push' notes.md`). Words are separated by spaces or tabs only. Outside quotes there is no `;`, `&&`, `||`, `|`, `&`, redirect, heredoc, newline, `$(...)`, backticks, glob, `~`, braces, `NAME=` prefix, `eval`, `sh -c` or `xargs`; and anywhere in the command, quoted or not, no carriage return, `#`, `${`, `alias`, `hash`, `mkfifo`, `PATH=` or `exec` with a redirect (the same conditions that switch off the data heredoc exemption);
+- the first word is `grep`, `egrep`, `fgrep`, `rg`, `git grep` or `git log`, spelled exactly so (no path, quotes, backslash, `command`, `sudo`, `env` or git option such as `-C` or `-c` in front);
+- every other word is an option on that searcher's short list, the value of one, or a positional argument. The pattern is the value of `-e`/`--regexp` (`git log`: `--grep`), or else the first positional argument. Options the guard does not list ask, among them `-f` (patterns from a file), `rg --pre`, `rg -z`, `git grep -O`/`--open-files-in-pager`, `git grep --and/--or/--not`, and value options written as a separate word (`--include x`; write `--include=x`);
+- every match of the publish patterns lies wholly inside one pattern argument, and the command with each pattern replaced by `x` has no publish left. So `grep x notes.md; git push`, `grep 'git push' notes.md | sh`, `grep -e git -e push notes.md` and a push text in a file name still ask.
+
+Other rules keep their own matching: a search for `firebase deploy` or an `askCommands` entry still asks, and a search of a credential file still blocks. Because such a search is not a publish, `"deny"` does not block it: a search that names both a push and a deploy (`grep -e 'git push' -e 'firebase deploy' notes.md`) asks under every `pushPolicy`, from the deploy rule.
 
 ## Other cases the guard reports
 

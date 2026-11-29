@@ -10,6 +10,10 @@ A version's date is set when the owner tags the release; until then it reads `Un
 
 - **Main sessions get the Files and shell rules.** The Harness section template now carries a **Files and shell** bullet (read and search with Read, Grep and Glob; edit with Edit and Write, never `python3 - <<EOF`, `cat > file` or `sed -i`; one plain command per Bash call with absolute paths and `git -C <path>`; if a command still asks, stop and say which rule it hit), so a project's own session stops tripping approval prompts. `/ticket-init` writes it into new projects. `/sync` reports a Harness section without the bullet and offers the exact line; it never edits. (CH-36)
 
+### Changed
+
+- **Searching for push text no longer asks.** A read-only search whose pattern names a publish, such as `grep -n "git push origin main" docs/STATUS.md` or `rg 'gh release create' docs`, is no longer treated as a publish under any `pushPolicy`. Only an inert pattern (plain, single-quoted, or double-quoted with no `$`, backtick, `!` or escaping backslash; grep's `\|` is fine) of `grep`, `egrep`, `fgrep`, `rg`, `git grep` or `git log --grep`, as the whole command, is exempt. Pipes, chains, `$(...)`, `eval`, `sh -c`, `xargs`, redirects, unknown options and a real push anywhere still ask (or are blocked under `"deny"`). Deploy, `askCommands`, credential and protected-config rules are unchanged. See [docs/guards.md](docs/guards.md#push-policy-pushpolicy). (CH-37)
+
 ### Existing projects
 
 `/ticket-init` never rewrites an existing Harness section. Run `/sync` and add the line it offers, or copy the **Files and shell** bullet from `templates/CLAUDE-harness-section.md` into the `## Harness` list in your project's `CLAUDE.md` by hand.
