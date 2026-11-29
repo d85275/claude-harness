@@ -41,5 +41,5 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-33](CH-33.md) | Fewer prompts during ticket work | high-risk | Done        | 658564b | Owner request 2026-11-25 |
 | [CH-34](CH-34.md) | Plans record their findings with proof | high-risk | Done        | 598d883 | Owner request 2026-11-28 |
 | [CH-35](CH-35.md) | An independent review of a plan before tickets are written | standard | Done        | 03d23bf | Owner request 2026-11-28 |
-| [CH-36](CH-36.md) | Main sessions get the Files and shell rules too | standard | Planned |  | Owner request 2026-11-29 |
+| [CH-36](CH-36.md) | Main sessions get the Files and shell rules too | standard | In review   |  | Owner request 2026-11-29 |
 | [CH-37](CH-37.md) | Searching for "git push" text does not ask | high-risk | Planned |  | Owner question 2026-11-29; needs go-ahead |

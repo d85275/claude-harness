@@ -16,6 +16,7 @@
 - **Review policy**: high-risk -> `implementer-advanced` and `high-risk-reviewer`; everything else -> `implementer` and `reviewer` (or coordinator self-review for docs/test-only changes). Tiers: `implementer` Sonnet, `implementer-advanced` Opus, `high-risk-reviewer` Opus (Fable via `highRiskReviewerModel`). Upgrade rule: an implementer that finds its diff riskier than planned says so in its report; the coordinator sets the ticket to `high-risk` so review goes to `high-risk-reviewer`; redoing it with `implementer-advanced` is the owner's call.
 - **Coordinator (main session)**: run it on Opus (`/model opus`). It plans, routes tickets, judges review reports and keeps the docs; the plugin's agents pick their own models.
 - **Boundaries - stop and ask the owner**: production deploys, shared databases, store consoles, signing keys, anything outward-facing.
+- **Files and shell**: read and search files with the Read, Grep and Glob tools, and edit them with Edit and Write, never through the shell (`python3 - <<EOF`, `cat > file`, `sed -i`). One plain command per Bash call, with absolute paths and `git -C <path>` instead of `cd … &&` chains. Bash stays for builds, tests, git and the board. If a command still asks, stop and say which rule it hit.
 - **How tickets work**:
   - Each ticket is a file in `{{tickets-dir}}/` made from `TEMPLATE.md`. One row per ticket in `{{tracker-path}}` is the source of truth for its state; the ticket file's Status line must agree.
   - States: Planned, In progress, In review, Fixing, Owner check, Done, Blocked, Deferred.

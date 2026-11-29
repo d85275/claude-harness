@@ -14,4 +14,5 @@ Claude Code plugin `dev-harness`: agents, commands and guard hooks for a plan ->
   - static: `python3 -m py_compile hooks/scripts/*.py board/*.py`
 - **Dependencies**: Python 3 standard library only at runtime.
 - **High-risk categories** (implementer-advanced + high-risk-reviewer): changes that weaken or bypass a guard (push policy, credential reads, protected configs), anything that runs on other people's machines unasked (git hooks, `core.hooksPath`), and release/publishing.
+- **Files and shell**: read and search files with the Read, Grep and Glob tools, and edit them with Edit and Write, never through the shell (`python3 - <<EOF`, `cat > file`, `sed -i`). One plain command per Bash call, with absolute paths and `git -C <path>` instead of `cd … &&` chains. Bash stays for builds, tests, git and the board. If a command still asks, stop and say which rule it hit.
 - **Boundaries - stop and ask the owner**: `git push`, changing repo visibility, tags, rewriting history.

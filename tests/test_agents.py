@@ -162,6 +162,36 @@ class FilesAndShellTextTest(unittest.TestCase):
                 self.assertNotIn("--root <your worktree>", text)
 
 
+class MainSessionRulesTextTest(unittest.TestCase):
+    """CH-36: the Harness section template and this repo's CLAUDE.md carry the Files and shell
+    bullet; /sync offers the exact line when it is missing and stays read-only."""
+
+    LINE = ("- **Files and shell**: read and search files with the Read, Grep and Glob tools, "
+            "and edit them with Edit and Write, never through the shell (`python3 - <<EOF`, "
+            "`cat > file`, `sed -i`). One plain command per Bash call, with absolute paths and "
+            "`git -C <path>` instead of `cd … &&` chains. Bash stays for builds, tests, git and the board. If a command still asks, stop and "
+            "say which rule it hit.")
+
+    def read(self, rel):
+        with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+            return f.read()
+
+    def test_template_and_repo_claude_md_carry_bullet(self):
+        self.assertIn(self.LINE, self.read("templates/CLAUDE-harness-section.md"))
+        self.assertIn(self.LINE, self.read("CLAUDE.md"))
+
+    def test_sync_names_check_and_offers_exact_line(self):
+        text = self.read("commands/sync.md")
+        self.assertIn("**Files and shell** bullet", text)
+        self.assertIn(self.LINE, text)
+        self.assertIn("Never add it yourself", text)
+
+    def test_docs_and_changelog_mention_it(self):
+        self.assertIn("Harness section", self.read("docs/agents.md"))
+        log = self.read("CHANGELOG.md")
+        self.assertLess(log.index("## [Unreleased]"), log.index("## [1.2.0]"))
+
+
 class PlanReviewTextTest(unittest.TestCase):
     """CH-35: the plan reviewer is read-only, has all seven checks and the three finding groups;
     /plan-review saves its report to planning.reviewPath; /plan gates tickets on the review."""

@@ -17,4 +17,11 @@ Sync check **$ARGUMENTS**.
    - counts: done / in progress / remaining.
 4. When `dev-harness-board status` exits 0 (otherwise skip this step and step 5's `--json` use, and read the project's own tracker), run `dev-harness-board --check` and list every line it prints (a clean run: say so).
 5. **Release check.** Before a release candidate, list every open ticket (`dev-harness-board --json`; open means not Done): the Planned ones aimed at the next release, and every Owner check. "Aimed at the next release" means a `release:<name>` label in the ticket's `## Labels` section (`labels` in the JSON), or a ticket named in the release section of `docs/STATUS.md`. If nothing marks any ticket, list all Planned ones and say that no release marking exists.
-6. Do not edit anything. Offer the specific doc fixes for the owner to approve.
+6. **Harness section check.** Read the project's `CLAUDE.md` Harness section. If the project has no `CLAUDE.md` or no Harness section, report that and point to `/ticket-init`; do not offer the line. When the section has no **Files and shell** bullet (`/ticket-init` never rewrites an existing section, so older projects lack it), report that and offer this exact line for the owner to add under `## Harness`:
+
+   ````
+   - **Files and shell**: read and search files with the Read, Grep and Glob tools, and edit them with Edit and Write, never through the shell (`python3 - <<EOF`, `cat > file`, `sed -i`). One plain command per Bash call, with absolute paths and `git -C <path>` instead of `cd … &&` chains. Bash stays for builds, tests, git and the board. If a command still asks, stop and say which rule it hit.
+   ````
+
+   Never add it yourself.
+7. Do not edit anything. Offer the specific doc fixes for the owner to approve.

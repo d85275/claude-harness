@@ -75,6 +75,13 @@ class InitTest(unittest.TestCase):
         code, out, err = self.run_bin("--check")
         self.assertEqual((code, out), (0, ""), err)
 
+    def test_fresh_claude_md_has_files_and_shell_bullet(self):
+        self.assertEqual(self.init()[0], 0)
+        md = self.read("CLAUDE.md")
+        self.assertIn("- **Files and shell**: read and search files with the Read, Grep and Glob tools", md)
+        self.assertIn("`git -C <path>` instead of `cd … &&` chains", md)
+        self.assertIn("stop and say which rule it hit", md)
+
     def test_second_run_changes_nothing(self):
         self.assertEqual(self.init()[0], 0)
         before = snapshot(self.repo)

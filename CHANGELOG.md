@@ -4,6 +4,16 @@ All notable changes to the `dev-harness` plugin. The format follows [Keep a Chan
 
 A version's date is set when the owner tags the release; until then it reads `Unreleased`. Earlier versions were not tagged; their dates are commit dates. Ticket IDs in parentheses point at [`docs/tickets/`](docs/tickets/).
 
+## [Unreleased]
+
+### Added
+
+- **Main sessions get the Files and shell rules.** The Harness section template now carries a **Files and shell** bullet (read and search with Read, Grep and Glob; edit with Edit and Write, never `python3 - <<EOF`, `cat > file` or `sed -i`; one plain command per Bash call with absolute paths and `git -C <path>`; if a command still asks, stop and say which rule it hit), so a project's own session stops tripping approval prompts. `/ticket-init` writes it into new projects. `/sync` reports a Harness section without the bullet and offers the exact line; it never edits. (CH-36)
+
+### Existing projects
+
+`/ticket-init` never rewrites an existing Harness section. Run `/sync` and add the line it offers, or copy the **Files and shell** bullet from `templates/CLAUDE-harness-section.md` into the `## Harness` list in your project's `CLAUDE.md` by hand.
+
 ## [1.2.0] - 2026-11-29
 
 Evidence-based plans: a findings file with proof, and an optional review of the plan before tickets are written.
