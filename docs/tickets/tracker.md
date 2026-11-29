@@ -39,5 +39,5 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-31](CH-31.md) | A wildcard write asks only when it can reach a protected config | high-risk | Done        | bf71a6c | Owner request 2026-11-24, after a false prompt in a real project |
 | [CH-32](CH-32.md) | The board's Done column is collapsed by default | standard | Done        | 33eaeb9 | Owner decision 2026-11-25 |
 | [CH-33](CH-33.md) | Fewer prompts during ticket work | high-risk | Done        | 658564b | Owner request 2026-11-25 |
-| [CH-34](CH-34.md) | Plans record their findings with proof | high-risk | In review   |  | Owner request 2026-11-28 |
-| [CH-35](CH-35.md) | An independent review of a plan before tickets are written | standard | In review   |  | Owner request 2026-11-28 |
+| [CH-34](CH-34.md) | Plans record their findings with proof | high-risk | Done        | 598d883 | Owner request 2026-11-28 |
+| [CH-35](CH-35.md) | An independent review of a plan before tickets are written | standard | Done        | 03d23bf | Owner request 2026-11-28 |
