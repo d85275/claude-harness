@@ -189,7 +189,8 @@ class MainSessionRulesTextTest(unittest.TestCase):
     def test_docs_and_changelog_mention_it(self):
         self.assertIn("Harness section", self.read("docs/agents.md"))
         log = self.read("CHANGELOG.md")
-        self.assertLess(log.index("## [Unreleased]"), log.index("## [1.2.0]"))
+        self.assertIn("**Main sessions get the Files and shell rules.**", log)
+        self.assertIn("(CH-36)", log)
 
 
 class PlanReviewTextTest(unittest.TestCase):
