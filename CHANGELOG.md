@@ -4,6 +4,12 @@ All notable changes to the `dev-harness` plugin. The format follows [Keep a Chan
 
 A version's date is set when the owner tags the release; until then it reads `Unreleased`. Earlier versions were not tagged; their dates are commit dates. Ticket IDs in parentheses point at [`docs/tickets/`](docs/tickets/).
 
+## [Unreleased]
+
+### Fixed
+
+- **`set-state` writes the cell the parser read.** On a row with a `|` inside a code span (for example ``use `a|b` ``) it overwrote the wrong cell, lost the title and still said "updated". The writer now takes cell boundaries from the parser's own function (code spans of any backtick length, `\|`). A tracker that starts with a UTF-8 BOM works with `set-state` and `archive`, and keeps the BOM. (CH-38)
+
 ## [1.2.1] - 2026-12-01
 
 Fewer approval prompts from a project's own session.

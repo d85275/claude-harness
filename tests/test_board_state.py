@@ -204,6 +204,68 @@ class SetState(Base):
         self.assertEqual(self.board("set-state", "XY-1")[0], 2)
 
 
+class SameCells(Base):
+    """set-state edits the cells the parser read (bars in code spans, `\\|`, a BOM)."""
+    HEAD = "| ID | Title | State | Commit | Note |\n|---|---|---|---|---|\n"
+
+    def tracker_with(self, row, bom=False):
+        write(os.path.join(self.root, "docs/tickets/tracker.md"), ("﻿" if bom else "") + "# T\n\n" + self.HEAD + row)
+        write(os.path.join(self.root, "docs/tickets/AB-1.md"), "# AB-1: t\n\n## Status\n\nplanned\n")
+        return os.path.join(self.root, "docs/tickets/tracker.md")
+
+    def check_row(self, row, expect_title):
+        path = self.tracker_with(row)
+        self.assertEqual(self.board("--check"), (0, "", ""))
+        code, out, err = self.board("set-state", "AB-1", "In progress", "--commit", "abc1234")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(read(path), "# T\n\n" + self.HEAD + row.replace("| Planned |", "| In progress |", 1)
+                         .replace("|  |", "| abc1234 |", 1))
+        self.assertIn(expect_title, read(path))
+        self.assertEqual(self.board("--check"), (0, "", ""))
+        code, out, _ = self.board("--json")
+        card = next(t for t in json.loads(out)["tickets"] if t["id"] == "AB-1")
+        self.assertEqual(card["state"], "In progress")
+
+    def test_code_span_bar_before_state(self):
+        self.check_row("| AB-1 | use `a|b` here | Planned |  |  |\n", "use `a|b` here")
+
+    def test_code_span_bar_after_state(self):
+        self.check_row("| AB-1 | t | Planned |  | see `x|y` |\n", "see `x|y`")
+
+    def test_double_backtick_span(self):
+        self.check_row("| AB-1 | ``a ` | b`` | Planned |  |  |\n", "``a ` | b``")
+
+    def test_escaped_bar(self):
+        self.check_row("| AB-1 | a \\| b | Planned |  |  |\n", "a \\| b")
+
+    def test_no_trailing_bar(self):
+        path = self.tracker_with("| AB-1 | `a|b` | Planned |  | n")
+        self.assertEqual(self.board("set-state", "AB-1", "Done")[0], 0)
+        self.assertIn("| AB-1 | `a|b` | Done    |  | n", read(path))
+
+    def test_bom_tracker_set_state_and_archive(self):
+        write(os.path.join(self.root, ".claude/harness.json"), json.dumps(
+            {"tickets": {"archive": True, "archiveTracker": "docs/tickets/archive/tracker.md",
+                         "archiveDirs": ["docs/tickets/archive"]}}))
+        head = "| ID | Title | State |\n|---|---|---|\n"
+        path = os.path.join(self.root, "docs/tickets/tracker.md")
+        write(path, "﻿" + head + "| AB-1 | One | Planned |\n| AB-2 | Two | Planned |\n")
+        arch = os.path.join(self.root, "docs/tickets/archive/tracker.md")
+        write(arch, "﻿" + head + "| AB-0 | Zero | Done |\n")
+        for t in ("AB-0", "AB-1", "AB-2"):
+            write(os.path.join(self.root, "docs/tickets/archive" if t == "AB-0" else "docs/tickets", f"{t}.md"),
+                  f"# {t}: t\n\n## Status\n\n{'Done' if t == 'AB-0' else 'planned'}\n")
+        self.assertEqual(self.board("--check"), (0, "", ""))
+        code, out, err = self.board("set-state", "AB-1", "Done")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(read(path), "﻿" + head + "| AB-1 | One | Done    |\n| AB-2 | Two | Planned |\n")
+        code, out, err = self.board("archive", "AB-1")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(read(path), "﻿" + head + "| AB-2 | Two | Planned |\n")
+        self.assertEqual(read(arch), "﻿" + head + "| AB-0 | Zero | Done |\n| AB-1 | One | Done    |\n")
+        self.assertEqual(self.board("--check"), (0, "", ""))
+
+
 class Archive(Base):
     def setUp(self):
         super().setUp()

@@ -28,9 +28,8 @@ import tempfile
 
 from . import parse
 from .model import STATES
-from .parse import _cell_id, fence_step, split_row
+from .parse import _cell_id, cell_spans, fence_step, split_row
 
-PIPE = re.compile(r"(?<!\\)\|")
 COMMIT_RE = re.compile(r"^[0-9A-Za-z]{4,64}$")
 MD_LINK = re.compile(r"(\]\()([^)\s#]+)((?:#[^)]*)?\))")
 
@@ -108,21 +107,8 @@ def _split(text):
     return text.split("\n")
 
 
-def _cells(body):
-    """[(start, end)] of each cell's inner text (between its pipes) in a table row."""
-    pos = [m.start() for m in PIPE.finditer(body)]
-    if not body.lstrip().startswith("|"):
-        pos.insert(0, -1)
-    s = body.rstrip()
-    if not (s.endswith("|") and not s.endswith("\\|")):
-        pos.append(len(body))
-    elif pos and pos[-1] < len(s) - 1:
-        pos.append(len(body))
-    return [(pos[i] + 1, pos[i + 1]) for i in range(len(pos) - 1)]
-
-
 def _set_cell(body, index, value):
-    a, b = _cells(body)[index]
+    a, b = cell_spans(body)[index]       # the parser's cell boundaries, not a second copy of them
     raw = body[a:b]
     if raw.strip():
         lead = raw[:len(raw) - len(raw.lstrip())]
@@ -142,6 +128,8 @@ def _find_table(lines):
     fences (the same table parse.parse_tracker reads)."""
     fence = None
     for i, line in enumerate(lines):
+        if i == 0:
+            line = line.lstrip("﻿")        # the parser reads a BOM away (utf-8-sig); the file keeps it
         fence, is_line = fence_step(line.rstrip("\r"), fence)
         if is_line:
             continue

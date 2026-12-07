@@ -68,36 +68,42 @@ def resolve_state(text, names):
     return None
 
 
-def split_row(line):
-    """Cells of a table row. `\\|` is a literal bar, and so is a bar inside a code span."""
+def cell_spans(line):
+    """[(start, end)] of each cell's raw text in a table row, as offsets into `line`. This is the
+    one place that decides where cells begin and end: `\\|` is a literal bar, and so is a bar
+    inside a code span (of any backtick length). The leading and trailing bar are not cells; a row
+    with no trailing bar ends its last cell at the end of the line."""
+    start = len(line) - len(line.lstrip())
     s = line.strip()
     if s.startswith("|"):
         s = s[1:]
-    if s.endswith("|") and not s.endswith("\\|"):
+        start += 1
+    trailing = s.endswith("|") and not s.endswith("\\|")
+    if trailing:
         s = s[:-1]
-    cells, cur, i, n = [], [], 0, len(s)
+    spans, a, i, n = [], 0, 0, len(s)
     while i < n:
         c = s[i]
         if c == "\\" and s.startswith("|", i + 1):
-            cur.append("|")
             i += 2
         elif c == "`":
             j = i
             while j < n and s[j] == "`":
                 j += 1
             close = s.find(s[i:j], j)
-            end = close + (j - i) if close != -1 else j
-            cur.append(s[i:end].replace("\\|", "|"))
-            i = end
+            i = close + (j - i) if close != -1 else j
         elif c == "|":
-            cells.append("".join(cur).strip())
-            cur = []
-            i += 1
+            spans.append((start + a, start + i))
+            a = i = i + 1
         else:
-            cur.append(c)
             i += 1
-    cells.append("".join(cur).strip())
-    return cells
+    spans.append((start + a, start + n if trailing else len(line)))
+    return spans
+
+
+def split_row(line):
+    """Cells of a table row, stripped, with `\\|` read as a bar (see cell_spans)."""
+    return [line[a:b].replace("\\|", "|").strip() for a, b in cell_spans(line)]
 
 
 def _is_separator(cells):
