@@ -140,18 +140,50 @@ class FilesAndShellTextTest(unittest.TestCase):
 
     def test_briefs_carry_the_rules(self):
         text, para = self.paragraph("commands/start-ticket.md")
-        self.assertIn("Pass these rules into every implementer brief", para)
-        self.assertIn("the working rules from **Files and shell** above", text)
+        # CH-39: the agent definitions carry the rules; a brief is one pointing line.
+        self.assertIn("The agent definitions carry these rules; each implementer brief only "
+                      "points at them.", para)
+        line = '   - one line: "The worktree exists; follow the Files and shell rules in your ' \
+               'agent definition."'
+        self.assertIn(line + "\n", text)
+        self.assertNotIn("the working rules from **Files and shell** above", text)
         text, para = self.paragraph("commands/review.md")
-        self.assertIn("Pass these rules into every reviewer brief", para)
-        self.assertEqual(text.count("the working rules from **Files and shell** above"), 2)
-        brief = text[text.index("give them the working rules"):].split("\n")[0]
-        for phrase in ("the tool's folder option", "write their own output into the scratchpad",
-                       "`git archive -o <scratch>/x.tar <sha>`", "no hand-written files"):
-            self.assertIn(phrase, brief)
+        self.assertIn("The agent definitions carry these rules; each reviewer brief only points "
+                      "at them, and findings sent back to the implementer need no restatement.",
+                      para)
+        self.assertIn('and add one line: "Follow the Files and shell rules in your agent '
+                      'definition."', text)
+        self.assertNotIn("the working rules from **Files and shell** above", text)
+        self.assertNotIn("write their own output into the scratchpad", text.replace(para, ""))
+
+    def test_worktree_has_one_owner(self):
         text, _ = self.paragraph("commands/start-ticket.md")
-        brief = text[text.index("   - the working rules from"):].split("\n")[0]
-        self.assertIn("the tool's folder option", brief)
+        self.assertIn("4. You own the worktree: create it (`git worktree add <repo>/.worktrees/"
+                      "<id-lowercase> -b feature/<id-lowercase> <base>`", text)
+        for phrase in ("If set-state, or anything else after `git worktree add`, fails: clean up "
+                       "only what you just created.",
+                       "`git -C <repo> worktree remove <repo>/.worktrees/<id-lowercase>` "
+                       "(no `--force`)",
+                       "`git -C <repo> branch -D feature/<id-lowercase>` only after "
+                       "`git -C <repo> rev-list --count <base>..feature/<id-lowercase>` prints 0",
+                       "If `worktree remove` refuses (uncommitted changes), leave both, report "
+                       "the path and stop.",
+                       "If `git worktree add` itself fails, nothing was created: remove nothing.",
+                       "Report what failed and stop."):
+            self.assertIn(phrase, text)
+        for rel in ("agents/implementer.md", "agents/implementer-advanced.md"):
+            with self.subTest(agent=rel):
+                t = self.paragraph(rel)[0]
+                self.assertIn("3. Work only in the worktree named in your brief; the coordinator "
+                              "created it.", t)
+                self.assertIn("if not, stop and report. Create a worktree yourself only when the "
+                              "brief says it does not exist, from the given base with an absolute "
+                              "path (`git -C <repo> worktree add <repo>/.worktrees/<id-lowercase> "
+                              "-b feature/<id-lowercase> <base>`", t)
+                self.assertIn("`git -C <absolute path> merge-base --is-ancestor <base> HEAD` that "
+                              "it descends from the base you were given", t)
+                self.assertNotIn("3. Create your worktree", t)
+                self.assertNotIn("`git worktree add .worktrees", t)
 
     def test_no_relative_root(self):
         for rel in self.files("agents") + self.files("commands"):

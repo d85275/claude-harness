@@ -13,7 +13,7 @@ You implement one ticket. You did not plan it and you will not review it; an ind
 
 1. Read the project's root `CLAUDE.md` and the `CLAUDE.md` of every area you will touch. Look for its **Harness** section: worktree/branch convention, commit format, verification commands, high-risk categories, boundaries, cleanup. Project rules override anything here.
 2. Read the ticket: its scope, Solution/steps, Verify, and Acceptance text, plus any spec section it relies on. Read the project's handoff/progress doc if it names one.
-3. Create your worktree from the base you were given, using the project's convention (default: `git worktree add .worktrees/<id-lowercase> -b feature/<id-lowercase> <base>`). Work only there.
+3. Work only in the worktree named in your brief; the coordinator created it. Check with `git -C <absolute path> status` and `git -C <absolute path> rev-parse --abbrev-ref HEAD` that it exists and is on `feature/<id-lowercase>`, and with `git -C <absolute path> merge-base --is-ancestor <base> HEAD` that it descends from the base you were given; if not, stop and report. Create a worktree yourself only when the brief says it does not exist, from the given base with an absolute path (`git -C <repo> worktree add <repo>/.worktrees/<id-lowercase> -b feature/<id-lowercase> <base>`, or the project's convention).
 
 ## While working
 

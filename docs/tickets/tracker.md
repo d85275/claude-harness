@@ -44,7 +44,7 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-36](CH-36.md) | Main sessions get the Files and shell rules too | standard | Done        | 3879cd0 | Owner request 2026-11-29 |
 | [CH-37](CH-37.md) | Searching for "git push" text does not ask | high-risk | Done        | d80fe61 | Owner question 2026-11-29; go-ahead 2026-11-29 |
 | [CH-38](CH-38.md) | set-state writes the cell the parser read | standard | Done        | b1087cf | Audit 2026-12-07 |
-| [CH-39](CH-39.md) | One owner for the ticket worktree | standard | Planned |  | Audit 2026-12-07 |
+| [CH-39](CH-39.md) | One owner for the ticket worktree | standard | In review   |  | Audit 2026-12-07 |
 | [CH-40](CH-40.md) | The guard asks when it cannot check | high-risk | Planned |  | Audit 2026-12-07 |
 | [CH-41](CH-41.md) | A bare `*` in interpreter code is not a file glob | high-risk | Planned |  | Audit 2026-12-07; owner approved narrowing |
 | [CH-42](CH-42.md) | A lighter review path where it adds little | standard | Planned |  | Audit 2026-12-07 |

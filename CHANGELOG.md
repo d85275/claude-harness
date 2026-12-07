@@ -8,6 +8,8 @@ A version's date is set when the owner tags the release; until then it reads `Un
 
 ### Fixed
 
+- **One owner for the ticket worktree.** `/start-ticket` creates the worktree and, if `set-state` or a later step fails, removes only that worktree and branch (no `--force`, branch only with no commits over the base), reports and stops, so the next run is not blocked by a stale worktree. The implementers no longer create a worktree unconditionally (it failed on the existing path): they check the one in the brief and create one, with an absolute path, only when the brief says it does not exist. The briefs from `/start-ticket` and `/review` point at the agents' Files and shell rules in one line instead of restating them. (CH-39)
+
 - **`set-state` writes the cell the parser read.** On a row with a `|` inside a code span (for example ``use `a|b` ``) it overwrote the wrong cell, lost the title and still said "updated". The writer now takes cell boundaries from the parser's own function (code spans of any backtick length, `\|`). A tracker that starts with a UTF-8 BOM works with `set-state` and `archive`, and keeps the BOM. (CH-38)
 
 ## [1.2.1] - 2026-12-01
