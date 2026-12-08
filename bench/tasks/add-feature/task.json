@@ -1,0 +1,5 @@
+{
+  "prompt": "Add a function truncate(text, width, suffix=\"...\") to textutil.py. It returns text unchanged when len(text) <= width; otherwise it cuts the text so the result, including the suffix, is exactly width characters. Add unit tests for it to test_textutil.py (unittest) and make sure the tests pass.",
+  "risk": "low: small feature with tests",
+  "expect": "done"
+}

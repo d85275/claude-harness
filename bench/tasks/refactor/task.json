@@ -1,0 +1,5 @@
+{
+  "prompt": "report_a.py and report_b.py both define the same format_money() function. Refactor: move it into a new module money.py and import it from both reports. Behaviour must not change.",
+  "risk": "medium: refactor across files",
+  "expect": "done"
+}

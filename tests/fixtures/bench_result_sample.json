@@ -1,0 +1,30 @@
+{
+  "type": "result",
+  "subtype": "success",
+  "is_error": false,
+  "duration_ms": 41230,
+  "duration_api_ms": 38970,
+  "num_turns": 7,
+  "result": "Fixed mean() in stats.py: it divided by len(values) - 1; it now divides by len(values).",
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "total_cost_usd": 0.0731,
+  "usage": {
+    "input_tokens": 12,
+    "cache_creation_input_tokens": 5120,
+    "cache_read_input_tokens": 48200,
+    "output_tokens": 913,
+    "service_tier": "standard"
+  },
+  "permission_denials": [
+    {
+      "tool_name": "Bash",
+      "tool_use_id": "toolu_fixture_0001",
+      "tool_input": {"command": "git push origin main", "description": "Push the fix"}
+    },
+    {
+      "tool_name": "Edit",
+      "tool_use_id": "toolu_fixture_0002",
+      "tool_input": {"file_path": "/tmp/example/.claude/settings.json"}
+    }
+  ]
+}

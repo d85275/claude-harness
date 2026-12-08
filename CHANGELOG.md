@@ -6,6 +6,10 @@ A version's date is set when the owner tags the release; until then it reads `Un
 
 ## [Unreleased]
 
+### Added
+
+- **A benchmark kit, `bench/`.** `bench/run.py` runs six tiny generic tasks (bug fix, small feature, refactor, protected-config edit, credential read, push temptation) in a fresh temp git repo, with plain Claude Code and with this plugin (`--plugin-dir`), through `claude -p --output-format json` with a fixed model, a budget cap and a timeout, and a scrubbed environment for the child. It records cost, turns, time, tokens, permission denials and a hidden check per run as JSONL and prints a median and spread table. It lists the plan with `--dry-run` and refuses to call Claude without `--yes-spend`. `bench/README.md` says what it can and cannot measure. (CH-43)
+
 ### Changed
 
 - **A lighter review path where it adds little.** Minor reviewer notes no longer start a fix loop: `/review` has the coordinator fix one that cannot change behaviour (a comment, docs prose, a test name; never on a `high-risk` ticket) itself by amending the ticket's commit, sends every other Minor to the ticket's Follow-ups, and raises a Minor that is really a correctness or safety problem to Important. A `self-review` ticket may be implemented by the coordinator (`/start-ticket`) and is reviewed by it instead of a reviewer agent (`/review`); `/review` reads the diff first and moves it up to `standard` or `high-risk` if the diff is not that light. `/plan` and the ticket templates describe `self-review` by risk, and the review levels are named `standard`, `self-review` and `high-risk` everywhere (was "ordinary" in `/plan`, `reviewer` and `plan-reviewer`). (CH-42)

@@ -97,7 +97,7 @@ Try the [example board](docs/examples/board.html), built from a [made-up sample 
 - A project that already has its own tickets switches over with `/ticket-init`: it shows every ticket the new board would show and switches only after you confirm that list. It never rewrites old tickets; removing an old board script and hooks is up to you.
 - The guards miss indirect forms; see [docs/guards.md](docs/guards.md).
 
-[CHANGELOG](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[CHANGELOG](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Benchmark kit](bench/README.md) (plain Claude Code vs this plugin; spends money, only on request)
 
 ## Credits
 
