@@ -45,7 +45,7 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-37](CH-37.md) | Searching for "git push" text does not ask | high-risk | Done        | d80fe61 | Owner question 2026-11-29; go-ahead 2026-11-29 |
 | [CH-38](CH-38.md) | set-state writes the cell the parser read | standard | Done        | b1087cf | Audit 2026-12-07 |
 | [CH-39](CH-39.md) | One owner for the ticket worktree | standard | Done        | 1288c3d | Audit 2026-12-07 |
-| [CH-40](CH-40.md) | The guard asks when it cannot check | high-risk | In review   |  | Audit 2026-12-07 |
+| [CH-40](CH-40.md) | The guard asks when it cannot check | high-risk | Done        | 93c9de7 | Audit 2026-12-07 |
 | [CH-41](CH-41.md) | A bare `*` in interpreter code is not a file glob | high-risk | Planned |  | Audit 2026-12-07; owner approved narrowing |
 | [CH-42](CH-42.md) | A lighter review path where it adds little | standard | Planned |  | Audit 2026-12-07 |
 | [CH-43](CH-43.md) | A benchmark kit: plain Claude Code vs dev-harness | standard | Planned |  | Audit 2026-12-07; kit + 1 pilot approved |
