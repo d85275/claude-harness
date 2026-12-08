@@ -20,8 +20,10 @@ and the plain render writes nothing unless --out is given; --check, --json, twin
 
 The board is written only inside the main checkout and never under `.git`: a tickets.boardPath
 that leads elsewhere (absolute, `../`, a symlink) is refused unless --out names the file.
---check also warns on stderr when this repository's core.hooksPath names a dev-harness hooks
-folder that no longer exists (one `git config` read; not part of the result).
+--check, the plain render, status, set-state and archive also warn on stderr about the board git
+hooks (githooks.hooks_warnings: core.hooksPath names a dev-harness hooks folder that no longer
+exists or is another repository's, or a hook in the git dir's hooks folder has no board script and
+does not run). One or two `git` reads; never part of a result or exit code.
 
 Exit 2: bad usage or unreadable config. Only the render mode writes a file.
 Run from a linked worktree, it works on the main checkout (so the board is written there). The
@@ -108,12 +110,20 @@ def _command_root(argv):
     return (worktrees.main_checkout(start) or start) if os.path.isdir(start) else None
 
 
+def warn_hooks(root, err):
+    """Write the board git hooks warnings (githooks.hooks_warnings) for the checkout at `root`."""
+    if os.path.exists(os.path.join(root, ".git")):
+        for w in githooks.hooks_warnings(root):
+            err.write(w + "\n")
+
+
 def run_status(argv, out, err):
     """Print whether the project uses the plugin's ticket system and why; exit 0 yes, 1 no."""
     root = _command_root(argv)
     if root is None:
         err.write("dev-harness-board status: --root is not a directory\n")
         return 2
+    warn_hooks(root, err)
     found = tickets_sources(root)
     if found:
         out.write(f"yes: {found[0]} has a tickets section\n")
@@ -206,10 +216,7 @@ def _inode_in(st, folders):
 def run_check(ctx):
     for p in ctx["model"].problems:
         ctx["out"].write(p.line() + "\n")
-    if os.path.exists(os.path.join(ctx["root"], ".git")):
-        stale = githooks.stale_warning(ctx["root"])
-        if stale:
-            ctx["err"].write(stale + "\n")
+    warn_hooks(ctx["root"], ctx["err"])
     for w in ctx["model"].warnings:
         ctx["err"].write(w + "\n")
     board = board_path(ctx)
@@ -230,6 +237,7 @@ def board_path(ctx):
 
 
 def run_render(ctx):
+    warn_hooks(ctx["root"], ctx["err"])
     path = board_path(ctx)
     problem = None if ctx["args"].out else board_outside(ctx["root"], path)
     if problem:

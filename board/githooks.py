@@ -11,7 +11,13 @@ uses the same scripts, and no branch's tracked files can change them. Each scrip
 repository's own `<git common dir>/hooks/<name>` and then calls `hook`, which rebuilds the board in
 the main checkout only when the git operation touched the tracker, a ticket file or
 `.claude/harness.json` (or when a worktree was added). `hook` always exits 0 and prints at most one
-line on stderr.
+line on stderr. A script is written for every hook name in ALWAYS, so a hook the repository adds to
+`<git common dir>/hooks` after install runs too (the script looks for it at run time); the names in
+ON_DEMAND get a script only when that hook exists at install time.
+
+The path stays absolute: a relative `core.hooksPath` is resolved against the worktree root, so in a
+linked worktree (where `.git` is a file) git would find no hooks at all. After the repository moves
+or is copied, `hooks_warnings` says so (and how to repair it) from the board commands.
 
 The installer refuses a `core.hooksPath` that points anywhere else (any scope), a folder that holds
 a file it did not write or a symlink, and a folder path that goes through a symlink. It never
@@ -31,7 +37,6 @@ TEMPLATE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "temp
 MARKER = "# dev-harness-board hook"
 FOLDER = ("dev-harness", "hooks")          # inside the git common dir
 REBUILD_HOOKS = ("post-checkout", "post-commit", "post-merge", "post-rewrite")
-ALWAYS = REBUILD_HOOKS + ("pre-push",)      # the four rebuild hooks plus Git LFS's pre-push
 # Hook names git runs (githooks(5)); other files in .git/hooks are not hooks.
 GIT_HOOKS = frozenset((
     "applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit",
@@ -40,6 +45,16 @@ GIT_HOOKS = frozenset((
     "reference-transaction", "push-to-checkout", "pre-auto-gc", "post-rewrite",
     "sendemail-validate", "fsmonitor-watchman", "p4-changelist", "p4-prepare-changelist",
     "p4-post-changelist", "p4-pre-submit", "post-index-change"))
+# Written only when the repository's own hook exists at install time, because a script that does
+# nothing is not the same as no script here: git acts differently when push-to-checkout merely
+# exists (it replaces the updateInstead check) and needs proc-receive to speak its protocol; git
+# never looks fsmonitor-watchman up in the hooks folder (core.fsmonitor names its path); and git
+# runs reference-transaction and post-index-change on nearly every command, where each run of a
+# script would cost starting a shell.
+ON_DEMAND = frozenset(("push-to-checkout", "proc-receive", "fsmonitor-watchman",
+                       "reference-transaction", "post-index-change"))
+# Every other hook name gets a script, so a hook added to .git/hooks after install still runs.
+ALWAYS = tuple(sorted(GIT_HOOKS - ON_DEMAND))
 GIT_TIMEOUT = 5
 MAX_REWRITTEN = 400
 NULL_SHA = re.compile(r"0+")
@@ -236,22 +251,75 @@ def is_ours(value, folder):
     return os.path.isabs(v) and os.path.realpath(v) == os.path.realpath(folder)
 
 
+def _dev_harness_folder(value):
+    """`value` as an absolute path naming some `<...>/dev-harness/hooks` folder, or None."""
+    if not value:
+        return None
+    v = os.path.normpath(os.path.expanduser(value))
+    return v if os.path.isabs(v) and v.replace(os.sep, "/").endswith("/" + "/".join(FOLDER)) else None
+
+
 def is_stale(value):
     """A dev-harness hooks folder that no longer exists (for example after the repo moved)."""
-    if not value:
+    v = _dev_harness_folder(value)
+    return v is not None and not os.path.lexists(v)
+
+
+def is_elsewhere(value, folder):
+    """Another repository's dev-harness hooks folder (this one was copied, or moved and the old
+    place reused): not `folder`, inside a git dir (`<git dir>/dev-harness/hooks`, the git dir
+    holding HEAD and objects), and holding only files install-hooks wrote. Any other folder that
+    happens to end in dev-harness/hooks (a user's own shared hooks) is not, so nobody is told to
+    unset it."""
+    v = _dev_harness_folder(value)
+    if v is None or not os.path.isdir(v) or is_ours(v, folder):
         return False
-    v = os.path.normpath(os.path.expanduser(value)).replace(os.sep, "/")
-    return os.path.isabs(v) and v.endswith("/" + "/".join(FOLDER)) and not os.path.lexists(v)
+    gitdir = os.path.dirname(os.path.dirname(v))
+    if not (os.path.isfile(os.path.join(gitdir, "HEAD")) and os.path.isdir(os.path.join(gitdir, "objects"))):
+        return False
+    return folder_problem(gitdir, v) is None
 
 
-def stale_warning(root):
-    """One warning line when this repository's core.hooksPath names a missing dev-harness folder."""
+def _stale_line(value):
+    return (f"warning: core.hooksPath points at {value}, a dev-harness hooks folder that no longer "
+            "exists, so git runs no hooks here (Git LFS included); run dev-harness-board "
+            "install-hooks to repair it")
+
+
+def _elsewhere_line(value):
+    return (f"warning: core.hooksPath points at {value}, the dev-harness hooks folder of another "
+            "repository (this one was copied, or moved and the old place reused), so git runs that "
+            "folder's scripts here, and no hooks at all once it is gone; to repair it run "
+            "`git config --local --unset core.hooksPath`, then dev-harness-board install-hooks")
+
+
+def hooks_warnings(root):
+    """Warning lines (none when all is well) about the board hooks of the repository at `root`:
+    its own core.hooksPath names a dev-harness folder that is gone or is another repository's, or
+    `<git common dir>/hooks` holds a hook the folder has no script for (added after install), which
+    git therefore does not run. Read-only: one or two git calls."""
     value = local_hooks_path(root)
+    if value is None:
+        return []
     if is_stale(value):
-        return (f"warning: core.hooksPath points at {value}, a dev-harness hooks folder that no longer "
-                "exists, so git runs no hooks here (Git LFS included); run dev-harness-board "
-                "install-hooks to repair it")
-    return None
+        return [_stale_line(value)]
+    common = common_dir(root)
+    if common is None:
+        return []
+    folder = hooks_folder(common)
+    if is_elsewhere(value, folder):
+        return [_elsewhere_line(value)]
+    if not is_ours(value, folder):
+        return []
+    # fsmonitor-watchman is not looked up in the hooks folder, so a script there changes nothing
+    missing = [n for n in own_hooks(common)
+               if n != "fsmonitor-watchman" and not os.path.isfile(os.path.join(folder, n))]
+    if not missing:
+        return []
+    return [f"warning: git does not run {', '.join(missing)} from {os.path.join(common, 'hooks')}: the "
+            f"board hooks in {folder} have no script for {'it' if len(missing) == 1 else 'them'} "
+            "(added after install-hooks); run dev-harness-board install-hooks to add "
+            f"{'it' if len(missing) == 1 else 'them'}"]
 
 
 def own_hooks(common):
@@ -320,7 +388,14 @@ def run_install(argv, out, err):
     value, scope = hooks_path(root)
     stale = scope == "local" and is_stale(value)
     if stale:
-        err.write(stale_warning(root) + "\n")
+        err.write(_stale_line(value) + "\n")
+    elif scope == "local" and is_elsewhere(value, folder):
+        err.write(
+            f"dev-harness-board install-hooks: core.hooksPath is already {value!r} (local config), the "
+            "dev-harness hooks folder of another repository (this one was copied, or moved and the old "
+            "place reused). Nothing was changed. To use this repository's own board hooks, run "
+            "`git config --local --unset core.hooksPath`, then install-hooks again.\n")
+        return 1
     elif value is not None and not is_ours(value, folder):
         err.write(
             f"dev-harness-board install-hooks: core.hooksPath is already {value!r} ({scope} config), so "

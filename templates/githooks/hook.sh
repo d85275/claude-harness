@@ -16,7 +16,68 @@
 # prints one line and the git command carries on.
 
 name=${0##*/}
-common=$(git rev-parse --git-common-dir 2>/dev/null) || common=
+
+# The git common dir. This script lives in <git common dir>/dev-harness/hooks, so its own path
+# names it without running git (a git call is most of a pass-through's cost). That path is used
+# only when it is the repository git is working on, because a copied repository can point
+# core.hooksPath at another repository's folder. git runs a hook in the top of the worktree (the
+# push hooks in the git dir) and sets GIT_DIR when the git dir is not ./.git, so the check reads
+# $GIT_COMMON_DIR, else $GIT_DIR, else ./.git (a folder, or a file naming a linked worktree's git
+# dir), follows a linked worktree's commondir file, and compares folders with `test -ef`. When it
+# cannot confirm the folder, it asks git, as before.
+mine=
+case ${0%/*} in
+    /*/dev-harness/hooks)
+        mine=${0%/*}
+        mine=${mine%/dev-harness/hooks}
+        ;;
+esac
+
+# Is the git dir $1 (a repository's, or a linked worktree's) the one whose common dir is $mine?
+in_mine() {
+    if [ "$1" -ef "$mine" ]; then
+        return 0
+    fi
+    [ -f "$1/commondir" ] || return 1
+    link=
+    { IFS= read -r link <"$1/commondir"; } 2>/dev/null || [ -n "$link" ] || return 1
+    case $link in
+        '') return 1 ;;
+        /*) ;;
+        *) link=$1/$link ;;
+    esac
+    [ "$link" -ef "$mine" ]
+}
+
+common=
+if [ -n "$mine" ]; then
+    if [ -n "${GIT_COMMON_DIR-}" ]; then
+        if [ "$GIT_COMMON_DIR" -ef "$mine" ]; then
+            common=$mine
+        fi
+    elif [ -n "${GIT_DIR-}" ]; then
+        if in_mine "$GIT_DIR"; then
+            common=$mine
+        fi
+    elif [ -d .git ]; then
+        if in_mine .git; then
+            common=$mine
+        fi
+    elif [ -f .git ]; then
+        line=
+        { IFS= read -r line <.git; } 2>/dev/null || :
+        case $line in
+            'gitdir: '?*)
+                if in_mine "${line#gitdir: }"; then
+                    common=$mine
+                fi
+                ;;
+        esac
+    fi
+fi
+if [ -z "$common" ]; then
+    common=$(git rev-parse --git-common-dir 2>/dev/null) || common=
+fi
 
 # A repository hook that hands back to this script (a "delegate" wrapper) would loop forever.
 # Inside our own chained call this repository's hook is marked active (keyed by the common dir,

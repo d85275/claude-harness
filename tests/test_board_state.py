@@ -10,8 +10,9 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
-from board import cli, state  # noqa: E402
+from board import cli, parse, state  # noqa: E402
 BIN = os.path.join(HERE, "..", "bin", "dev-harness-board")
+BOM = "\ufeff"
 
 TRACKER = (
     "# Tracker\r\n\r\nStates: Planned.\r\n\r\n"
@@ -64,7 +65,7 @@ class SetState(Base):
         super().setUp()
         write(os.path.join(self.root, "docs/tickets/tracker.md"), TRACKER)
         write(os.path.join(self.root, "docs/tickets/XY-1.md"),
-              "﻿# XY-1: First thing\r\n\r\n## Status\r\n\r\nplanned (2026-01-01), batch A\r\n\r\n## Findings\r\n\r\nnone\r\n")
+              BOM + "# XY-1: First thing\r\n\r\n## Status\r\n\r\nplanned (2026-01-01), batch A\r\n\r\n## Findings\r\n\r\nnone\r\n")
         write(os.path.join(self.root, "docs/tickets/XY-2.md"),
               "# XY-2: Second thing\n\n## Status\n\nDone\n")
         self.tracker = os.path.join(self.root, "docs/tickets/tracker.md")
@@ -75,7 +76,7 @@ class SetState(Base):
         self.assertEqual((code, err), (0, ""), out)
         self.assertEqual(read(self.tracker), TRACKER.replace(
             "| Planned |  |", "| In review | deadbee |"))
-        self.assertEqual(read(self.t1), "﻿# XY-1: First thing\r\n\r\n## Status\r\n\r\n"
+        self.assertEqual(read(self.t1), BOM + "# XY-1: First thing\r\n\r\n## Status\r\n\r\n"
                                         "in review (2026-01-01), batch A\r\n\r\n## Findings\r\n\r\nnone\r\n")
 
     def test_width_is_kept_when_shorter(self):
@@ -209,7 +210,7 @@ class SameCells(Base):
     HEAD = "| ID | Title | State | Commit | Note |\n|---|---|---|---|---|\n"
 
     def tracker_with(self, row, bom=False):
-        write(os.path.join(self.root, "docs/tickets/tracker.md"), ("﻿" if bom else "") + "# T\n\n" + self.HEAD + row)
+        write(os.path.join(self.root, "docs/tickets/tracker.md"), (BOM if bom else "") + "# T\n\n" + self.HEAD + row)
         write(os.path.join(self.root, "docs/tickets/AB-1.md"), "# AB-1: t\n\n## Status\n\nplanned\n")
         return os.path.join(self.root, "docs/tickets/tracker.md")
 
@@ -249,21 +250,74 @@ class SameCells(Base):
                          "archiveDirs": ["docs/tickets/archive"]}}))
         head = "| ID | Title | State |\n|---|---|---|\n"
         path = os.path.join(self.root, "docs/tickets/tracker.md")
-        write(path, "﻿" + head + "| AB-1 | One | Planned |\n| AB-2 | Two | Planned |\n")
+        write(path, BOM + head + "| AB-1 | One | Planned |\n| AB-2 | Two | Planned |\n")
         arch = os.path.join(self.root, "docs/tickets/archive/tracker.md")
-        write(arch, "﻿" + head + "| AB-0 | Zero | Done |\n")
+        write(arch, BOM + head + "| AB-0 | Zero | Done |\n")
         for t in ("AB-0", "AB-1", "AB-2"):
             write(os.path.join(self.root, "docs/tickets/archive" if t == "AB-0" else "docs/tickets", f"{t}.md"),
                   f"# {t}: t\n\n## Status\n\n{'Done' if t == 'AB-0' else 'planned'}\n")
         self.assertEqual(self.board("--check"), (0, "", ""))
         code, out, err = self.board("set-state", "AB-1", "Done")
         self.assertEqual((code, err), (0, ""), out)
-        self.assertEqual(read(path), "﻿" + head + "| AB-1 | One | Done    |\n| AB-2 | Two | Planned |\n")
+        self.assertEqual(read(path), BOM + head + "| AB-1 | One | Done    |\n| AB-2 | Two | Planned |\n")
         code, out, err = self.board("archive", "AB-1")
         self.assertEqual((code, err), (0, ""), out)
-        self.assertEqual(read(path), "﻿" + head + "| AB-2 | Two | Planned |\n")
-        self.assertEqual(read(arch), "﻿" + head + "| AB-0 | Zero | Done |\n| AB-1 | One | Done    |\n")
+        self.assertEqual(read(path), BOM + head + "| AB-2 | Two | Planned |\n")
+        self.assertEqual(read(arch), BOM + head + "| AB-0 | Zero | Done |\n| AB-1 | One | Done    |\n")
         self.assertEqual(self.board("--check"), (0, "", ""))
+
+    def test_bom_and_crlf_tracker_keeps_both(self):
+        write(os.path.join(self.root, ".claude/harness.json"), json.dumps(
+            {"tickets": {"archive": True, "archiveTracker": "docs/tickets/archive/tracker.md",
+                         "archiveDirs": ["docs/tickets/archive"]}}))
+        head = "| ID | Title | State | Commit |\r\n|---|---|---|---|\r\n"
+        path = os.path.join(self.root, "docs/tickets/tracker.md")
+        write(path, BOM + head + "| AB-1 | One | Planned |  |\r\n| AB-2 | Two | Planned |  |\r\n")
+        arch = os.path.join(self.root, "docs/tickets/archive/tracker.md")
+        write(arch, BOM + "# Archive\r\n\r\n" + head + "| AB-0 | Zero | Done |  |\r\n")
+        for t in ("AB-0", "AB-1", "AB-2"):
+            write(os.path.join(self.root, "docs/tickets/archive" if t == "AB-0" else "docs/tickets", f"{t}.md"),
+                  BOM + f"# {t}: t\r\n\r\n## Status\r\n\r\n{'Done' if t == 'AB-0' else 'planned'}\r\n")
+        self.assertEqual(self.board("--check"), (0, "", ""))
+        code, out, err = self.board("set-state", "AB-1", "Done", "--commit", "abc1234")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(read(path), BOM + head + "| AB-1 | One | Done    | abc1234 |\r\n"
+                                                   "| AB-2 | Two | Planned |  |\r\n")
+        self.assertEqual(read(os.path.join(self.root, "docs/tickets/AB-1.md")),
+                         BOM + "# AB-1: t\r\n\r\n## Status\r\n\r\ndone\r\n")
+        code, out, err = self.board("archive", "AB-1")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(read(path), BOM + head + "| AB-2 | Two | Planned |  |\r\n")
+        self.assertEqual(read(arch), BOM + "# Archive\r\n\r\n" + head + "| AB-0 | Zero | Done |  |\r\n"
+                                     "| AB-1 | One | Done    | abc1234 |\r\n")
+        self.assertEqual(self.board("--check"), (0, "", ""))
+
+    def test_only_one_bom_is_read_away_as_the_parser_does(self):
+        # utf-8-sig drops one BOM; a second one stays on the first line, so the parser sees no table
+        # there. The writer must agree, not find a row the board does not show.
+        text = BOM + BOM + "| ID | Title | State |\n|---|---|---|\n| AB-1 | One | Planned |\n"
+        path = self.tracker_with("")
+        write(path, text)
+        rows = parse.parse_tracker(path, "tracker.md", False, [])
+        self.assertEqual(rows, [])
+        self.assertIsNone(state.edit_row(text, "AB-1", "Done", None))
+        one = text[1:]
+        write(path, one)
+        self.assertEqual([r.id for r in parse.parse_tracker(path, "tracker.md", False, [])], ["AB-1"])
+        self.assertEqual(state.edit_row(one, "AB-1", "Done", None),
+                         BOM + "| ID | Title | State |\n|---|---|---|\n| AB-1 | One | Done    |\n")
+        code, out, err = self.board("set-state", "AB-1", "Done")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(read(path), BOM + "| ID | Title | State |\n|---|---|---|\n| AB-1 | One | Done    |\n")
+
+    def test_no_invisible_bom_characters_in_the_source(self):
+        # a BOM in code is written as the escape, so a reader (and a diff) can see it
+        top = os.path.join(HERE, "..")
+        for folder in ("board", "tests"):
+            for name in sorted(os.listdir(os.path.join(top, folder))):
+                if name.endswith(".py"):
+                    with open(os.path.join(top, folder, name), encoding="utf-8") as f:
+                        self.assertFalse(BOM in f.read(), f"{folder}/{name} holds a literal BOM; write it as the escape")
 
 
 class Archive(Base):

@@ -487,7 +487,9 @@ class Chaining(Env):
         self.own_hook("pre-commit", "exit 1\n", exe=False)          # git ignores it; so do we
         self.install()
         names = sorted(os.listdir(self.hooks))
-        self.assertEqual(names, ["commit-msg", "post-checkout", "post-commit", "post-merge", "post-rewrite", "pre-push"])
+        self.assertEqual(names, sorted(githooks.ALWAYS))            # notahook: not a hook name
+        for n in ("commit-msg", "post-checkout", "post-commit", "post-merge", "post-rewrite", "pre-push", "pre-commit"):
+            self.assertIn(n, names)
         write(os.path.join(self.root, "notes.txt"), "c\n")
         p = self.git("commit", "-qam", "bad", check=False)
         self.assertEqual(p.returncode, 1)
@@ -946,6 +948,270 @@ class Uninstall(Env):
         self.assertEqual((code, out), (0, "core.hooksPath is not set; nothing to do\n"))
 
 
+class LateHooks(Env):
+    """A hook the repository adds to .git/hooks after install-hooks still runs: every hook name
+    except githooks.ON_DEMAND has a script, which looks for the repository's own hook at run time."""
+
+    def clone(self):
+        clone = os.path.join(self.base, "clone")
+        self.git("clone", "-q", self.root, clone, cwd=self.base)
+        write(os.path.join(clone, "notes.txt"), "from the clone\n")
+        self.git("commit", "-qam", "clone", cwd=clone)
+        return clone
+
+    def test_client_hooks_added_after_install_run(self):
+        self.install()
+        self.own_hook("pre-commit", 'echo "own pre-commit" >>"$HOOK_LOG"; exit "${PRE_COMMIT_EXIT:-0}"\n')
+        self.own_hook("commit-msg", 'echo "own commit-msg $(cat "$1")" >>"$HOOK_LOG"\n')
+        write(os.path.join(self.root, "notes.txt"), "late\n")
+        p = self.git("commit", "-qam", "late", check=False, env={"PRE_COMMIT_EXIT": "1"})
+        self.assertNotEqual(p.returncode, 0)                # a failing pre-commit still stops the commit
+        self.assertIn("own pre-commit", self.read_log())
+        self.assertNotIn("own commit-msg", self.read_log())
+        self.edit_ticket(self.root, "XY-1", "In progress")
+        self.drop_board()
+        self.git("commit", "-qam", "late")
+        self.assertIn("own commit-msg late", self.read_log())
+        self.assertTrue(os.path.exists(self.board_file()))   # the rebuild is unchanged
+        self.assertEqual(self.board("--check")[2], "")       # no hooks warning (the row lags: a problem on stdout)
+
+    def test_server_side_hook_added_after_install_runs(self):
+        self.install()
+        clone = self.clone()
+        # no own hook yet: the scripts for pre-receive, update, post-receive ... change nothing
+        self.git("push", "-q", "origin", "HEAD:refs/heads/one", cwd=clone)
+        self.own_hook("pre-receive", 'while read -r a b ref; do echo "own pre-receive $ref" >>"$HOOK_LOG"; done\nexit 1\n')
+        p = self.git("push", "-q", "origin", "HEAD:refs/heads/two", cwd=clone, check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("own pre-receive refs/heads/two", self.read_log())
+        self.assertEqual(self.git("rev-parse", "--verify", "-q", "refs/heads/one", check=False).returncode, 0)
+        self.assertNotEqual(self.git("rev-parse", "--verify", "-q", "refs/heads/two", check=False).returncode, 0)
+
+    def test_on_demand_names_get_a_script_only_when_present_at_install(self):
+        self.own_hook("reference-transaction", 'echo "own reference-transaction $1" >>"$HOOK_LOG"; cat >/dev/null\n')
+        self.install()
+        names = set(os.listdir(self.hooks))
+        self.assertIn("reference-transaction", names)
+        self.assertEqual(names & githooks.ON_DEMAND, {"reference-transaction"})
+        write(os.path.join(self.root, "notes.txt"), "x\n")
+        self.git("commit", "-qam", "x")
+        self.assertIn("own reference-transaction committed", self.read_log())
+
+    def test_push_to_the_checked_out_branch_keeps_gits_own_update(self):
+        # no push-to-checkout script, so git still updates the files itself (updateInstead)
+        self.install()
+        self.git("config", "receive.denyCurrentBranch", "updateInstead")
+        clone = self.clone()
+        self.git("push", "-q", "origin", "HEAD:main", cwd=clone)
+        self.assertEqual(read(os.path.join(self.root, "notes.txt")), "from the clone\n")
+
+    def test_check_names_a_hook_that_has_no_script(self):
+        self.install()
+        os.unlink(os.path.join(self.hooks, "pre-commit"))           # as an install by an older version left it
+        self.own_hook("pre-commit", 'echo "own pre-commit" >>"$HOOK_LOG"\n')
+        self.own_hook("post-index-change", "exit 0\n")              # ON_DEMAND, added after install
+        before = tree(self.root)
+        for args in (("--check",), ("status",)):
+            with self.subTest(args=args):
+                code, out, err = self.board(*args)
+                self.assertEqual(code, 0, err)
+                self.assertIn(f"warning: git does not run post-index-change, pre-commit from "
+                              f"{os.path.join(self.root, '.git', 'hooks')}: the board hooks in {self.hooks} have "
+                              "no script for them", err)
+                self.assertIn("run dev-harness-board install-hooks to add them", err)
+        self.assertEqual(tree(self.root), before)                  # the warning writes nothing
+        code, out, err = self.board("install-hooks")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.board("--check"), (0, "", ""))
+        write(os.path.join(self.root, "notes.txt"), "y\n")
+        self.git("commit", "-qam", "y")
+        self.assertIn("own pre-commit", self.read_log())
+        # fsmonitor-watchman is never looked up in the hooks folder (core.fsmonitor names its path)
+        self.own_hook("fsmonitor-watchman", "exit 0\n")
+        self.assertEqual(self.board("--check"), (0, "", ""))
+
+
+class Moved(Env):
+    """core.hooksPath stays absolute (a relative one finds no hooks in a linked worktree); a moved or
+    copied repository is named by the board commands, with the repair."""
+
+    def setUp(self):
+        super().setUp()
+        self.own_hook("post-commit", 'echo "own post-commit in $(pwd)" >>"$HOOK_LOG"\n')
+        self.install()
+
+    def commit_notes(self, cwd, text):
+        write(os.path.join(cwd, "notes.txt"), text)
+        self.git("commit", "-qam", text.strip(), cwd=cwd)
+
+    def test_moved_repo_is_named_by_the_board_commands_and_repaired(self):
+        moved = os.path.join(self.base, "moved")
+        shutil.move(self.root, moved)
+        self.commit_notes(moved, "after the move\n")
+        self.assertEqual(self.read_log(), "")                 # git runs no hooks at all, and says nothing
+        warning = (f"warning: core.hooksPath points at {self.hooks}, a dev-harness hooks folder that no "
+                   "longer exists, so git runs no hooks here (Git LFS included); run dev-harness-board "
+                   "install-hooks to repair it\n")
+        for args in (("--check",), (), ("status",), ("set-state", "XY-2", "In progress"), ("install-hooks", "--check")):
+            with self.subTest(args=args):
+                code, out, err = self.board(*args, cwd=moved)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(err.count(warning), 1, err)
+        code, out, err = self.board("--json", cwd=moved)
+        self.assertNotIn("core.hooksPath", err)                    # machine output: no warning
+        code, out, err = self.board("install-hooks", cwd=moved)
+        self.assertEqual(code, 0, err)
+        new = os.path.join(moved, ".git", "dev-harness", "hooks")
+        self.assertEqual(self.git("config", "--local", "--get", "core.hooksPath", cwd=moved).stdout.strip(), new)
+        self.drop_board()
+        self.edit_ticket(moved, "XY-1", "In progress")
+        self.git("commit", "-qam", "xy-1", cwd=moved)
+        self.assertIn(f"own post-commit in {moved}", self.read_log())
+        self.assertTrue(os.path.exists(self.board_file(moved)))
+        self.assertNotIn("core.hooksPath", self.board("--check", cwd=moved)[2])
+
+    def test_copied_repo_is_named_and_install_says_how_to_repair(self):
+        copy = os.path.join(self.base, "copy")
+        shutil.copytree(self.root, copy, symlinks=True)
+        self.commit_notes(copy, "in the copy\n")
+        self.assertIn(f"own post-commit in {copy}", self.read_log())   # via the original's scripts, for now
+        code, out, err = self.board("--check", cwd=copy)
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"warning: core.hooksPath points at {self.hooks}, the dev-harness hooks folder of another "
+                      "repository", err)
+        self.assertIn("`git config --local --unset core.hooksPath`, then dev-harness-board install-hooks", err)
+        before = tree(copy), tree(self.root)
+        code, out, err = self.board("install-hooks", cwd=copy)
+        self.assertEqual(code, 1)
+        self.assertIn("the dev-harness hooks folder of another repository", err)
+        self.assertIn("Nothing was changed", err)
+        self.assertIn("run `git config --local --unset core.hooksPath`, then install-hooks again", err)
+        self.assertEqual((tree(copy), tree(self.root)), before)
+        self.git("config", "--local", "--unset", "core.hooksPath", cwd=copy)     # the repair it names
+        code, out, err = self.board("install-hooks", cwd=copy)
+        self.assertEqual(code, 0, err)
+        shutil.rmtree(self.root)
+        open(self.log, "w").close()
+        self.commit_notes(copy, "original gone\n")
+        self.assertIn(f"own post-commit in {copy}", self.read_log())
+        self.assertNotIn("core.hooksPath", self.board("--check", cwd=copy)[2])
+
+    def test_a_users_own_hooks_folder_named_dev_harness_hooks_is_not_called_a_copy(self):
+        # only another repository's folder of our scripts is "elsewhere"; advising an unset here
+        # would switch off the user's own hooks
+        shared = os.path.join(self.base, "tools", "dev-harness", "hooks")
+        write(os.path.join(shared, "pre-commit"), '#!/bin/sh\necho "shared pre-commit" >>"$HOOK_LOG"\n', 0o755)
+        other = os.path.join(self.base, "other")
+        subprocess.run(["git", "init", "-q", "-b", "main", other], env=self.env, check=True)
+        write(os.path.join(other, ".claude/harness.json"), '{"tickets": {}}\n')
+        self.git("config", "--local", "core.hooksPath", shared, cwd=other)
+        for args in (("--check",), ("status",)):
+            with self.subTest(args=args):
+                code, out, err = self.board(*args, cwd=other)       # (--check: no tracker, exit 1)
+                self.assertNotIn("core.hooksPath", err)
+        before = tree(other), tree(shared)
+        code, out, err = self.board("install-hooks", cwd=other)
+        self.assertEqual(code, 1)
+        self.assertIn("move those hooks into", err)                       # the generic refusal
+        self.assertNotIn("--unset", err)
+        self.assertNotIn("another repository", err)
+        self.assertEqual((tree(other), tree(shared)), before)
+        self.git("commit", "-q", "--allow-empty", "-m", "x", cwd=other)
+        self.assertIn("shared pre-commit", self.read_log())
+
+    def test_linked_worktree_uses_the_absolute_folder(self):
+        wt = os.path.join(self.base, "wt")
+        self.git("worktree", "add", "-q", "-b", "feature/xy-1", wt)
+        self.drop_board()
+        self.edit_ticket(wt, "XY-1", "In progress")
+        self.git("commit", "-qam", "wt", cwd=wt)
+        self.assertIn(f"own post-commit in {wt}", self.read_log())
+        self.assertTrue(os.path.exists(self.board_file()))
+        self.assertEqual(self.board("--check", cwd=wt)[2], "")
+
+
+class CommonDir(Env):
+    """The hook script takes the git common dir from its own path, without running git, only when
+    that is the repository git works on; otherwise it asks git (templates/githooks/hook.sh)."""
+
+    def setUp(self):
+        super().setUp()
+        real = shutil.which("git", path=self.env["PATH"])
+        # a git that logs each call, so a test can tell the cheap path from the git one
+        write(os.path.join(self.fakebin, "git"), f'#!/bin/sh\necho "git $*" >>"$GIT_LOG"\nexec "{real}" "$@"\n', 0o755)
+        self.gitlog = os.path.join(self.base, "git.log")
+        self.env["GIT_LOG"] = self.gitlog
+        self.own_hook("pre-commit", 'echo "own pre-commit of main in $(pwd)" >>"$HOOK_LOG"\n')
+        self.install()
+
+    def hook(self, name, cwd, env=None):
+        open(self.gitlog, "w").close()
+        p = subprocess.run([os.path.join(self.hooks, name)], cwd=cwd, env={**self.env, **(env or {})},
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        return read(self.gitlog)
+
+    def test_no_git_call_where_git_runs_hooks(self):
+        self.assertEqual(self.hook("pre-commit", self.root), "")                       # main checkout
+        self.assertIn(f"own pre-commit of main in {self.root}", self.read_log())
+        wt = os.path.join(self.base, "wt")
+        self.git("worktree", "add", "-q", "-b", "feature/xy-1", wt)
+        gitdir = os.path.join(self.root, ".git", "worktrees", "wt")
+        self.assertEqual(self.hook("pre-commit", wt), "")                              # .git file
+        self.assertEqual(self.hook("pre-commit", wt, {"GIT_DIR": gitdir}), "")         # as git sets it
+        self.assertEqual(self.hook("pre-receive", os.path.join(self.root, ".git"), {"GIT_DIR": "."}), "")
+        self.assertEqual(self.read_log().count("own pre-commit of main"), 3)
+
+    def test_falls_back_to_git_when_it_cannot_confirm(self):
+        sub = os.path.join(self.root, "docs")
+        self.assertIn("git rev-parse --git-common-dir", self.hook("pre-commit", sub))   # not the top
+        self.assertIn(f"own pre-commit of main in {sub}", self.read_log())
+        wt = os.path.join(self.base, "wt")
+        self.git("worktree", "add", "-q", "-b", "feature/xy-1", wt)
+        write(os.path.join(wt, ".git"), "not a gitfile\n")
+        self.assertIn("git rev-parse", self.hook("pre-commit", wt))
+
+    def test_a_copy_runs_its_own_hooks_not_the_originals(self):
+        # the copy's core.hooksPath still names the original's folder, so $0 names the wrong repo
+        copy = os.path.join(self.base, "copy")
+        shutil.copytree(self.root, copy, symlinks=True)
+        write(os.path.join(copy, ".git", "hooks", "pre-commit"), '#!/bin/sh\necho "own pre-commit of the copy" >>"$HOOK_LOG"\n', 0o755)
+        write(os.path.join(copy, "notes.txt"), "copy\n")
+        open(self.gitlog, "w").close()
+        self.git("commit", "-qam", "in the copy", cwd=copy)
+        self.assertIn("own pre-commit of the copy", self.read_log())
+        self.assertNotIn("own pre-commit of main", self.read_log())
+        # (inside a hook git puts its exec-path first on PATH, so the logging git is seen only below)
+        for env in ({"GIT_DIR": os.path.join(copy, ".git")}, {"GIT_COMMON_DIR": os.path.join(copy, ".git")}):
+            with self.subTest(env=env):
+                open(self.log, "w").close()
+                self.assertIn("git rev-parse", self.hook("pre-commit", copy, env))
+                self.assertIn("own pre-commit of the copy", self.read_log())
+
+    def test_separate_git_dir_and_linked_worktree_commits_chain(self):
+        wt = os.path.join(self.base, "wt")
+        self.git("worktree", "add", "-q", "-b", "feature/xy-1", wt)
+        write(os.path.join(wt, "notes.txt"), "wt\n")
+        open(self.log, "w").close()
+        self.git("commit", "-qam", "wt", cwd=os.path.join(wt, "docs"))
+        self.assertIn(f"own pre-commit of main in {wt}", self.read_log())
+        other = os.path.join(self.base, "sep")
+        meta = os.path.join(self.base, "sep-meta")
+        subprocess.run(["git", "init", "-q", "-b", "main", "--separate-git-dir", meta, other],
+                       env=self.env, check=True, capture_output=True)
+        write(os.path.join(other, ".claude/harness.json"), '{"tickets": {}}\n')
+        write(os.path.join(meta, "hooks", "pre-commit"), '#!/bin/sh\necho "own pre-commit of sep" >>"$HOOK_LOG"\n', 0o755)
+        code, out, err = self.board("install-hooks", cwd=other)
+        self.assertEqual(code, 0, err)
+        self.git("commit", "-q", "--allow-empty", "-m", "sep", cwd=other, env={"DEV_HARNESS_BOARD": "off"})
+        self.assertIn("own pre-commit of sep", self.read_log())
+        sep_hooks = os.path.join(meta, "dev-harness", "hooks", "pre-commit")
+        open(self.gitlog, "w").close()
+        p = subprocess.run([sep_hooks], cwd=other, env={**self.env, "GIT_DIR": meta}, capture_output=True, text=True)
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertEqual(read(self.gitlog), "")              # GIT_DIR confirmed the folder: no git call
+
+
 class Decide(unittest.TestCase):
     CFG = {"trackerPath": "docs/tickets/tracker.md", "dirs": ["docs/tickets"], "archiveTracker": "",
            "archiveDirs": [], "featureGlobs": ["src/features/*"]}
@@ -966,6 +1232,40 @@ class Decide(unittest.TestCase):
         self.assertIsNone(githooks.changed_paths("post-merge", ["1"], "", "."))
         self.assertIsNone(githooks.changed_paths("post-rewrite", ["rebase"], "", "."))
         self.assertIsNone(githooks.changed_paths("post-rewrite", ["rebase"], "-p x\n", "."))
+
+    def test_stale_and_elsewhere(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            ours, other, plain = (os.path.join(d, "a/.git/dev-harness/hooks"), os.path.join(d, "b/.git/dev-harness/hooks"),
+                                  os.path.join(d, "b/hooks"))
+            gone = os.path.join(d, "c/.git/dev-harness/hooks")
+            shared = os.path.join(d, "tools/dev-harness/hooks")         # a user's own hooks folder
+            foreign = os.path.join(d, "e/.git/dev-harness/hooks")       # in a git dir, not our file
+            for p in (ours, other, plain, shared, foreign):
+                os.makedirs(p)
+            for top in ("b", "e", "tools"):
+                write(os.path.join(d, top, ".git" if top != "tools" else "", "HEAD"), "ref: refs/heads/main\n")
+                os.makedirs(os.path.join(d, top, ".git" if top != "tools" else "", "objects"))
+            write(os.path.join(other, "pre-commit"), read(githooks.TEMPLATE), 0o755)
+            write(os.path.join(foreign, "pre-commit"), "#!/bin/sh\necho mine\n", 0o755)
+            write(os.path.join(shared, "pre-commit"), "#!/bin/sh\necho mine\n", 0o755)
+            self.assertTrue(githooks.is_elsewhere(other, ours))
+            self.assertTrue(githooks.is_elsewhere(other + "/", ours))
+            for value in (ours, ours + "/", gone, plain, shared, foreign, ".git/dev-harness/hooks", "", None):
+                self.assertFalse(githooks.is_elsewhere(value, ours), value)
+            not_in_gitdir = os.path.join(d, "x/dev-harness/hooks")       # our files, but no git dir above
+            os.makedirs(not_in_gitdir)
+            write(os.path.join(not_in_gitdir, "pre-commit"), read(githooks.TEMPLATE), 0o755)
+            self.assertFalse(githooks.is_elsewhere(not_in_gitdir, ours))
+            os.symlink(githooks.TEMPLATE, os.path.join(other, "pre-push"))
+            self.assertFalse(githooks.is_elsewhere(other, ours))           # a symlink is not ours either
+            self.assertTrue(githooks.is_stale(gone))
+            for value in (ours, other, plain + "x", "c/.git/dev-harness/hooks", "", None):
+                self.assertFalse(githooks.is_stale(value), value)
+            self.assertEqual(set(githooks.ALWAYS) | githooks.ON_DEMAND, githooks.GIT_HOOKS)
+            self.assertFalse(set(githooks.ALWAYS) & githooks.ON_DEMAND)
+            for n in githooks.REBUILD_HOOKS + ("pre-push", "pre-commit", "commit-msg", "pre-receive"):
+                self.assertIn(n, githooks.ALWAYS)
 
     def test_board_outside(self):
         with tempfile.TemporaryDirectory() as d:

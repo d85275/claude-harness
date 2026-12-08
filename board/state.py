@@ -128,8 +128,8 @@ def _find_table(lines):
     fences (the same table parse.parse_tracker reads)."""
     fence = None
     for i, line in enumerate(lines):
-        if i == 0:
-            line = line.lstrip("﻿")        # the parser reads a BOM away (utf-8-sig); the file keeps it
+        if i == 0 and line.startswith("\ufeff"):
+            line = line[1:]     # the parser reads one BOM away (utf-8-sig); the file keeps it
         fence, is_line = fence_step(line.rstrip("\r"), fence)
         if is_line:
             continue
@@ -421,6 +421,8 @@ def _run(argv, out, err, name, need_state):
     err.write(cli.harness_config.format_errors(errors))
     if any(f in e for e in errors for f in cli.FATAL_CONFIG):
         return 2
+    if name != "twin":
+        cli.warn_hooks(root, err)       # a moved repo: git no longer runs the board hooks
     tid = a.ticket.upper()
     try:
         if name == "set-state":
