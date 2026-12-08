@@ -54,3 +54,4 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-46](CH-46.md) | Fewer false prompts from the credential and weakening checks | high-risk | Planned |  | Owner go-ahead 2026-12-08 |
 | [CH-47](CH-47.md) | Board git hooks survive a repo move and new hooks | high-risk | Planned |  | Owner go-ahead 2026-12-08 |
 | [CH-48](CH-48.md) | Small cleanups left by CH-38 to CH-43 | self-review | Done        | 77addb6 | Owner go-ahead 2026-12-08 |
+| [CH-49](CH-49.md) | FreeHand as a third benchmark setup | standard | Planned |  | Owner request 2026-12-08; after CH-44 to CH-47 |
