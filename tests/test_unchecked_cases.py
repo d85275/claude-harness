@@ -8,8 +8,8 @@
 - a `.claude/harness.json` that cannot be used at all (unreadable, not JSON, not an object);
 - letter case also folds when a probe finds the project folder's file system ignores it; macOS
   folds as before, so folding is never weaker than the base;
-- hooks.json: the hook timeouts, no `onFailure` key (see CH-44.md), and a SessionStart check that
-  warns in one line when `python3` is missing or does not work.
+- hooks.json: the hook timeouts, `"onFailure": "block"` on the PreToolUse hooks only (CH-50), and a
+  SessionStart check that warns in one line when `python3` is missing or does not work.
 Run: python3 -m unittest tests.test_unchecked_cases"""
 import contextlib
 import io
@@ -543,15 +543,23 @@ class HooksJsonTests(unittest.TestCase):
                     self.assertTrue(hook["command"].startswith("python3 -I "))
         self.assertEqual(set(self.hooks), {"PreToolUse", "Notification", "SessionStart"})
 
-    def test_no_hook_sets_on_failure(self):
-        # CH-44: "onFailure": "block" is not added. The Claude Code documentation does not say
-        # how a version older than v2.1.295 treats a hook key it does not know, so it could stop
-        # the hooks from loading (CH-44.md, Findings). Adding it is an owner decision.
+    def test_guard_hooks_block_on_failure(self):
+        # CH-50: each PreToolUse guard hook sets "onFailure": "block" (Claude Code v2.1.295+), so
+        # a hook that cannot start (no python3) or overruns its timeout blocks the call instead of
+        # letting it through. Claude Code 2.1.75, 2.1.197 and 2.1.294 were tried with the key: each
+        # still loaded and ran the hooks (CH-50.md, Evidence). The key sits on the handler only;
+        # Notification and SessionStart keep the default. The handler's keys are pinned so that a
+        # key which stops it blocking (such as "async") cannot slip in.
         for event in self.hooks:
             for entry in self.hooks[event]:
                 self.assertNotIn("onFailure", entry)
                 for hook in entry["hooks"]:
-                    self.assertNotIn("onFailure", hook)
+                    with self.subTest(event=event, command=hook["command"]):
+                        if event == "PreToolUse":
+                            self.assertEqual(hook.get("onFailure"), "block")
+                            self.assertEqual(set(hook), {"type", "command", "timeout", "onFailure"})
+                        else:
+                            self.assertNotIn("onFailure", hook)
 
     def test_session_start_is_one_small_check(self):
         entries = self.hooks["SessionStart"]
@@ -591,6 +599,8 @@ class SessionStartCheckTests(unittest.TestCase):
         self.assertIn("NOT checked", answer["systemMessage"])
         self.assertEqual(answer["hookSpecificOutput"]["hookEventName"], "SessionStart")
         self.assertIn("python3", answer["hookSpecificOutput"]["additionalContext"])
+        for text in (answer["systemMessage"], answer["hookSpecificOutput"]["additionalContext"]):
+            self.assertIn("blocked (Claude Code 2.1.295 or newer) or NOT checked (older)", text)
 
     def test_missing_python3_warns_in_one_line(self):
         self.assert_warns(self.run_check())

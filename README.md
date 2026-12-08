@@ -17,7 +17,7 @@ dev-harness is a Claude Code plugin for solo developers and small teams. It give
 
 You need Claude Code, git and Python 3.9 or newer. Tested on macOS and Linux (Ubuntu) in CI; desktop notifications are macOS only.
 
-The guards are Python scripts, so `python3` must be on the PATH that Claude Code runs hooks with. Without a working `python3` the guard hooks cannot start, and Claude Code lets every Bash, Read and Edit call through unchecked: nothing is blocked and nothing asks. A check at session start then shows one line, `[dev-harness] python3 (3.9 or newer) is missing or does not work, so the dev-harness guard cannot run: Bash, Read and Edit calls are NOT checked.`, until you install it and restart Claude Code.
+The guards are Python scripts, so `python3` must be on the PATH that Claude Code runs hooks with. Without a working `python3` the guard hooks cannot start. On Claude Code 2.1.295 or newer the guard hooks set `"onFailure": "block"`, so every Bash, Read and Edit call is then blocked, with `PreToolUse:<tool> hook error: [...]: failed; blocking because onFailure is "block"` and the shell's error; the same happens when the guard overruns its 10 s hook timeout. An older Claude Code ignores that key and lets every Bash, Read and Edit call through unchecked: nothing is blocked and nothing asks. In both cases a check at session start shows one line, `[dev-harness] python3 (3.9 or newer) is missing or does not work, so the dev-harness guard cannot run: Bash, Read and Edit calls are blocked (Claude Code 2.1.295 or newer) or NOT checked (older).`, until you install it and restart Claude Code.
 
 In Claude Code:
 
