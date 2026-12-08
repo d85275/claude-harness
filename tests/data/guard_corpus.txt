@@ -1258,3 +1258,73 @@ cat > run.sh <<'EOF'
 firebase deploy
 EOF
 sh run.sh
+=== all=allow
+python3 -c 'print(2 * 3)'
+=== all=allow
+python3 -c 'from os.path import *'
+=== all=allow
+python3 - <<'EOF'
+def f(**kw):
+    return kw
+a = 3
+print(a ** 2)
+s = open('notes.md').read()
+print(s.index('**New**'))
+EOF
+=== all=allow
+node -e 'console.log(2 * 3)'
+=== all=ask
+python3 -c "glob.glob('*.xml')"
+=== all=ask
+python3 -c "os.remove('lint.xml')"
+=== all=ask
+node -e "fs.rmSync('build/*')"
+=== all=ask
+python3 -c "glob.glob('**/lint.xml')"
+=== all=ask
+python3 -c "p = '.claude/*'"
+=== all=ask
+python3 -c "print(2 * 3); os.remove('.claude/harness.json')"
+=== all=ask
+bash -c 'rm -f *'
+=== all=ask
+python3 -c "import os; os.system('rm -f *')"
+=== all=ask
+python3 -c "import glob, os; [os.remove(f) for f in glob.glob('*')]"
+=== all=ask
+python3 -c "import subprocess; subprocess.run('rm *', shell=True)"
+=== all=ask
+node -e "execSync('rm -f *')"
+=== all=ask
+python3 -c "print('rm -f *')" | sh
+=== all=ask
+rm -f $(python3 -c "print('*')")
+=== all=ask
+perl -e 'unlink <*>'
+=== all=ask
+ruby -e "File.delete(*Dir['*'])"
+=== all=ask
+perl -e 'open(P, "rm -f * |"); print <P>'
+=== all=ask
+ruby -e 'open("|rm -f *")'
+=== all=ask
+python3 -c "print('rm -f *')" > f; source f
+=== all=ask
+python3 -c "print('rm -f *')" | source /dev/stdin
+=== all=ask
+python3 -c "print('rm -f *')" | while read l; do eval "$l"; done
+=== all=ask
+python3 -c 'print(2 * 3)' && make clean
+=== all=ask
+cd sub && python3 -c 'print(2 * 3)'
+=== all=ask
+python3 - <<EOF
+import os; os.sys${E}tem('rm -f *')
+EOF
+=== all=ask
+python3 - <<EOF
+import os; os.sys\
+tem('rm -f *')
+EOF
+=== all=ask
+node -e "require('rimraf').sync('*')"

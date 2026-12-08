@@ -48,6 +48,17 @@ SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 INTERPRETER = re.compile(r"(?:python[\d.]*|node|nodejs|ruby|perl|bun|deno|swift|osascript)$")
 CODE_OPTION = re.compile(r"-[a-zA-Z]*[ceE]|--eval|--print|-p")  # the next word is code
 RAW_REDIRECT = re.compile(r"(?:>>?|>\||&>>?)[ \t]*[\"']?([^\s;&|<>()\"'`]+)")
+# CH-41: a word made only of `*` (`2 * 3`, `a ** 2`, `import *`) is not a glob in python or node
+# code that is the whole command (ShellCheck.stars_stay_inert) and holds none of these: a call
+# that hands text to a shell, or a glob library. Case-insensitive parts of words, so `execSync`,
+# `posix_spawn`, `rglob`, `iglob`, `globSync`, `globby`, `fast-glob` count; `glob` but not the
+# `global` keyword or `globals()`. Over-matching only asks, as before CH-41.
+STAR_REACHES_GLOB = re.compile(
+    r"system|popen|subprocess|shell|exec|spawn|glob(?!als?\b)|fnmatch|child_process|rimraf"
+    r"|\bdel\b|deletesync|minimatch|micromatch|picomatch|`", re.IGNORECASE)
+STAR_INTERPRETER = re.compile(r"python|python3(?:\.\d+)?|node")  # fullmatch; the only ones
+# Shell text that changes the code bash hands over: `$x`, `${`, `$(`, a backtick, a line joined.
+SHELL_SPLICE = re.compile(r"\\\n|\$\S|`")
 CASE_INSENSITIVE = sys.platform == "darwin"  # the default macOS filesystem ignores case
 
 # CH-31: a glob that could match a protected config by name is expanded against the folder, and
@@ -145,6 +156,29 @@ def outside_and_openings(full, spans):
     return "".join(pieces), openings
 
 
+def outside_single_quotes(text):
+    """text without what single quotes hold (bash expands nothing there). A backslash outside
+    single quotes keeps the next character, so `\\'` opens nothing (CH-41)."""
+    out, quote, i = [], None, 0
+    while i < len(text):
+        ch = text[i]
+        if quote == "'":
+            quote = None if ch == "'" else quote
+            i += 1
+            continue
+        if ch == "\\":
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        if ch == "'" and quote is None:
+            quote = "'"
+        elif ch == '"':
+            quote = None if quote == '"' else '"'
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def data_text_unsafe(cmd, outside, openings):
     return any(unsafe(cmd, outside, openings) for unsafe in DATA_TEXT_UNSAFE.values())
 
@@ -209,6 +243,8 @@ class ShellCheck(shell_scan.Budget):
         self.roots = list(roots or ())
         self.matcher = ConfigMatcher(DEFAULT_PROTECTED_CONFIGS + cfg.get("protectedConfigs", []),
                                      self.cwd, roots)
+        self.inert_stars = []  # (word, bases, from a heredoc body) held back by code() (CH-41)
+        self.top = None  # (command, full, main, heredocs) of the outermost text (CH-41)
         self.publish = False
         self.config_hit = None   # the written word that hit
         self.config_why = None   # what the prompt says about it (see hit_found)
@@ -242,6 +278,9 @@ class ShellCheck(shell_scan.Budget):
         if len(cmd) > shell_scan.LONGEST_COMMAND:
             raise CheckTooLarge()
         self.analyze(cmd, [self.cwd], 0)
+        if self.inert_stars and not self.stars_stay_inert():
+            for word, bases, _ in self.inert_stars:
+                self.candidate(word, bases, via=("interpreter code", word))
         unsafe = self.texts_unsafe()
 
         # The structural rule: these regexes read the full text of the command and of each nested
@@ -367,15 +406,51 @@ class ShellCheck(shell_scan.Budget):
             found, at = True, end
         return None if found else "it is joined to other shell text"
 
-    def code(self, text, bases):
-        """Code for an interpreter: any path-like word in it that names a protected config, and
-        git push spelled as separate arguments (`["git", "push"]`)."""
+    def code(self, text, bases, name="", heredoc=False):
+        """Code for an interpreter (name: its command name; heredoc: the code is a heredoc body):
+        any path-like word in it that names a protected config, and git push spelled as separate
+        arguments (`["git", "push"]`). A word made only of `*` in python or node code without a
+        STAR_REACHES_GLOB word is held back; run() checks it unless stars_stay_inert (CH-41)."""
         if re.search(r"\bgit\b['\"]?\s*,\s*['\"]push\b", text, re.IGNORECASE):
             self.publish = True
         words = list(dict.fromkeys(PATHLIKE.findall(text)))
         self.tick(len(words))
+        narrow = bool(STAR_INTERPRETER.fullmatch(name)) and not STAR_REACHES_GLOB.search(text)
         for w in words:
+            if narrow and not w.strip("*"):  # `*`, `**` alone: 2 * 3, a ** 2
+                self.inert_stars.append((w, list(bases), heredoc))
+                continue
             self.candidate(w, bases, via=("interpreter code", w))
+
+    def stars_stay_inert(self):
+        """CH-41: the `*` words code() held back stay out of the check only when the command is
+        that one python/node command: no nested shell text; no operator or redirection outside
+        its one heredoc and nothing after that heredoc; no STAR_REACHES_GLOB word anywhere; no
+        SHELL_SPLICE outside single quotes, or in a heredoc body with an unquoted delimiter."""
+        if len(self.texts) != 1 or self.top is None:
+            return False
+        cmd, full, main, docs = self.top
+        if len(docs) > 1 or STAR_REACHES_GLOB.search(cmd) or STAR_REACHES_GLOB.search(full):
+            return False
+        if any(from_heredoc != bool(docs) for _, _, from_heredoc in self.inert_stars):
+            return False  # with a heredoc, only its body is the code the command runs
+        outer = cmd
+        if docs:
+            line, body, data = docs[0]
+            rest = main[len(line):]  # the body and its delimiter line, if nothing follows them
+            if (data or not main.startswith(line) or not rest.startswith(body)
+                    or "\n" in rest[len(body):].strip("\n") or not cmd.endswith(rest)):
+                return False
+            outer = cmd[:len(cmd) - len(rest)]
+            opener = shell_scan.HEREDOC_TOKEN.search(line)
+            quoted = opener and any(q in opener.group(2) for q in "'\"\\")
+            if not quoted and SHELL_SPLICE.search(body):
+                return False
+        operators = [w for w in shell_scan.shell_words(outer.rstrip(" \t\n"))
+                     if shell_scan.is_operator(w)]
+        if operators != (["<<"] if docs else []):
+            return False
+        return not SHELL_SPLICE.search(outside_single_quotes(outer))
 
     def analyze(self, text, bases, depth):
         """Check one piece of shell text; returns (full text, data heredoc spans)."""
@@ -388,11 +463,20 @@ class ShellCheck(shell_scan.Budget):
         full, main, docs, spans, longest = shell_scan.scan_shell(text)
         if max([longest] + [len(w) for w in main.split()]) > shell_scan.LONGEST_WORD:
             raise CheckTooLarge()
+        if depth == 0 and self.top is None:
+            self.top = (text, full, main, docs)
         for line, body, data in docs:  # non-data bodies are in main, checked as commands too
             self.tick()
-            names = {os.path.basename(w).lower() for w in re.split(r"[\s;&|()<>]+", line)}
-            if not data and any(INTERPRETER.match(x) for x in names):
-                self.code(body, bases)
+            line_words = [os.path.basename(w).lower()
+                          for w in re.split(r"[\s;&|()<>]+", line) if w]
+            if not data and any(INTERPRETER.match(x) for x in line_words):
+                # CH-41: only the command word itself counts as the interpreter (`sh -s python3`),
+                # given as a bare name (not `./python3`), and only when the body is the program:
+                # `python3 - <<EOF` or `python3 <<EOF`, not `python3 x.py <<EOF`.
+                head = line.split("<<", 1)[0].split()
+                body_is_code = (len(head) in (1, 2) and "/" not in head[0]
+                                and head[1:] in ([], ["-"]))
+                self.code(body, bases, line_words[0] if body_is_code else "", True)
             if not data:  # the body is read as commands or code (CH-31)
                 self.heredoc_code = self.heredoc_code or line.strip()
         words = shell_scan.shell_words(main)
@@ -570,18 +654,20 @@ class ShellCheck(shell_scan.Budget):
         for i, name in enumerate(names):
             if INTERPRETER.match(name):
                 j = i + 1
+                # CH-41: only the command word itself narrows, as a bare name (not `./python3`)
+                run_as = name if i == 0 and "/" not in seg[0] else ""
                 if j < len(seg) and seg[j] == "eval" and j + 1 < len(seg):  # deno eval CODE
-                    self.code(seg[j + 1], seg_bases)
+                    self.code(seg[j + 1], seg_bases, run_as)
                 while j < len(seg) and seg[j].startswith("-") and seg[j] not in ("-", "-m"):
                     if CODE_OPTION.fullmatch(seg[j]) and j + 1 < len(seg):
-                        self.code(seg[j + 1], seg_bases)
+                        self.code(seg[j + 1], seg_bases, run_as)
                         j += 2
                         continue
                     if re.match(r"-[ceE].", seg[j]):  # code glued to the option
-                        self.code(seg[j][2:], seg_bases)
+                        self.code(seg[j][2:], seg_bases, run_as)
                     j += 1
                 for h in here:
-                    self.code(h, seg_bases)
+                    self.code(h, seg_bases, run_as)
             if name in SHELLS:
                 for j in range(i + 1, len(seg) - 1):
                     if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", seg[j]):
