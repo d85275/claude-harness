@@ -22,20 +22,31 @@ cloud commands and askCommands always ask.
 All keys and defaults: hooks/scripts/harness_config.py. A malformed file or an unknown key
 is reported on stderr; built-in rules still apply.
 
-This file is the entry point: hook input, emit/ask/block, the crash handler, dispatch, and the
-Read, Edit and Notification guards. The Bash rules are in bash_rules.py and the shell scanner
-they use in shell_scan.py.
+This file is the entry point: hook input, emit/ask/block, the crash handler, the deadline,
+dispatch, and the Read, Edit and Notification guards. The Bash rules are in bash_rules.py and the
+shell scanner they use in shell_scan.py.
+
+Claude Code lets a PreToolUse call through when its hook crashes, exits with a code other than 0
+or 2, prints bad JSON or times out. So for Bash, Read and Edit (CH-40) the guard answers "ask"
+whenever it cannot check: hook input it cannot read, a crash anywhere, or running out of one
+overall deadline (bash_rules.GUARD_SECONDS, well under the 10 s hook timeout) that every pass
+shares. A step that would wait past the deadline is cut short and the call asks; a watchdog
+answers "ask" for anything that hangs without a timeout of its own (a FIFO in place of a file, a
+stuck network folder). The Notification hook only warns.
 """
-import hashlib
-import json
-import os
-import re
-import shlex
-import stat
-import subprocess
-import sys
-import tempfile
 import time
+
+START = time.monotonic()  # the overall deadline counts from here
+
+import hashlib  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import re  # noqa: E402
+import stat  # noqa: E402
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+import tempfile  # noqa: E402
+import threading  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I omits it
 # A module that cannot be imported (missing file, syntax error, bad install) must not end in exit 1,
@@ -44,10 +55,20 @@ IMPORT_ERROR = None
 try:
     import harness_config  # noqa: E402
     import bash_rules  # noqa: E402
-    import shell_scan  # noqa: E402
     from bash_rules import DEFAULT_PROTECTED_CONFIGS, DEFAULT_PROTECTED_PATHS, matches  # noqa: E402
 except BaseException as _e:  # also SystemExit raised while importing
     IMPORT_ERROR = f"{type(_e).__name__}: {_e}"
+
+GUARDED = ("bash", "read", "edit")  # PreToolUse modes: when the guard cannot check, they ask
+WATCHDOG_GRACE = 0.5  # the watchdog fires this long after the deadline, so a step cut short by
+#                       the deadline can still give its own reason first
+# Held by whoever prints the answer (never released): the main thread's emit/block/crash output
+# or the watchdog, so exactly one answer reaches stdout.
+OUTPUT_LOCK = threading.RLock()
+ANSWERED = False  # set once an answer (emit or block) is on its way
+# A Write over an existing file bigger than this asks instead of reading it: reading and scanning
+# a large file holds the interpreter, so neither the deadline nor the watchdog could answer.
+WRITE_READ_CAP = 8 * 1024 * 1024
 
 # An edit that adds one of these switches a check off instead of fixing the code.
 WEAKENING_MARKERS = [
@@ -74,17 +95,16 @@ def add_warning(text):
 
 
 def load_input():
-    """The hook input as a dict. Unreadable input becomes {} plus a warning (the call is then not
-    checked, and the user is told)."""
+    """(the hook input as a dict, None) or ({}, what is wrong with it) when it cannot be read or
+    is not a JSON object. run() asks for Bash, Read and Edit, and only warns for Notification."""
     try:
         data = json.load(sys.stdin)
         if isinstance(data, dict):
-            return data
+            return data, None
         problem = f"hook input is a JSON {type(data).__name__}, not an object"
     except Exception as e:
         problem = f"hook input could not be read ({type(e).__name__})"
-    add_warning(f"[dev-harness] {problem}; this call was not checked.")
-    return {}
+    return {}, problem
 
 
 def marker_dir():
@@ -170,8 +190,17 @@ def load_config(cwd, session=""):
     return cfg
 
 
+def take_output():
+    """Claim stdout for this thread's answer; after this the watchdog stays silent (it waits
+    forever if the watchdog claimed it first: the watchdog then answers and ends the process)."""
+    OUTPUT_LOCK.acquire()  # re-entrant: tests call emit() many times in one process
+
+
 def emit(decision=None, reason=None, pre_tool_use=True):
-    """Print exactly one JSON object on stdout (nothing when there is nothing to say)."""
+    """Print exactly one JSON object on stdout (nothing when there is nothing to say). Once it
+    has printed, the answer is final (ANSWERED)."""
+    global ANSWERED
+    take_output()
     out = {}
     hook = {}
     if decision:
@@ -185,6 +214,9 @@ def emit(decision=None, reason=None, pre_tool_use=True):
         out["hookSpecificOutput"] = hook
     if out:
         print(json.dumps(out))
+        sys.stdout.flush()  # out before anything that could stall (the markers below)
+    ANSWERED = True
+    if out:
         for key, model in PENDING:  # delivered: do not repeat it this session
             if pre_tool_use or not model:
                 record(key)
@@ -193,7 +225,13 @@ def emit(decision=None, reason=None, pre_tool_use=True):
 
 def block(msg):
     # The config warning is already on stderr (load_config), so it is not repeated here.
-    print(f"[dev-harness] {msg}", file=sys.stderr)
+    global ANSWERED
+    take_output()
+    try:
+        print(f"[dev-harness] {msg}", file=sys.stderr)
+    except Exception:  # stderr closed: exit 2 still blocks
+        pass
+    ANSWERED = True
     sys.exit(2)
 
 
@@ -262,6 +300,15 @@ def guard_edit(data, cfg):
     if cfg.get("checkWeakening", True) is False:
         return
     absolute = os.path.join(data.get("cwd") or os.getcwd(), os.path.expanduser(path))
+    if "edits" not in tool_input and "content" in tool_input:  # a Write reads the old file
+        try:
+            size = os.stat(absolute).st_size
+        except OSError:
+            size = 0  # not there (a new file) or unreadable: edit_texts reads it as empty
+        if size > WRITE_READ_CAP:  # reading and scanning it would not fit in the deadline
+            ask(f"{path} is too large to check ({size} bytes, over {WRITE_READ_CAP}): the guard "
+                "does not read it to look for added test skips or lint suppressions. Approve "
+                "this Write manually.")
     added = added_weakening(*edit_texts(tool_input, absolute), cfg.get("weakeningMarkers", []))
     if added:
         ask(f"This edit to {path} adds a test skip, audit exclusion, or lint suppression "
@@ -287,45 +334,11 @@ def notify(data, cfg):
                   model=False)
 
 
-CREDENTIAL_TEXT = re.compile(
-    r"(?i)\.(?:p8|p12|pem|key|jks|keystore)(?![\w])|service-account|\.env(?:\.\w+)?(?![\w])")
-
-
-def looks_credential(mode, data):
-    """Does a crashed Read or Bash call look like it touches a credential path? Judged without the
-    code that crashed: a plain text pattern, then the configured globs. When this cannot tell
-    (odd input, config not loaded, too large, too slow), yes."""
-    try:
-        tool_input = data.get("tool_input") or {}
-        text = tool_input.get("file_path") if mode == "read" else (
-            tool_input.get("command") if mode == "bash" else "")
-        if not text:
-            return False
-        if not isinstance(text, str) or CREDENTIAL_TEXT.search(text) or CFG is None:
-            return True
-        if len(text) > shell_scan.LONGEST_COMMAND:  # too large to look through
-            return True
-        protected = DEFAULT_PROTECTED_PATHS + CFG.get("protectedPaths", [])
-        cwd = data.get("cwd") if isinstance(data.get("cwd"), str) else None
-        if mode == "read":
-            words = [text]
-        else:
-            try:
-                words = shlex.split(text)
-            except ValueError:
-                words = text.split()
-        deadline = time.monotonic() + 3
-        for w in dict.fromkeys(words):
-            if time.monotonic() > deadline or matches(w, protected, cwd, PROJECT_ROOTS):
-                return True
-        return False
-    except Exception:
-        return True
-
-
 def say(message):
     try:
+        take_output()
         print(json.dumps({"systemMessage": message}))
+        sys.stdout.flush()
     except Exception:
         try:
             sys.stderr.write(message + "\n")
@@ -350,38 +363,129 @@ def guard_unavailable():
     sys.exit(0)
 
 
-def main():
+def mode_arg():
+    return MODE or (sys.argv[1] if len(sys.argv) > 1 else "")
+
+
+def ask_json(reason, system_message):
+    return json.dumps({"systemMessage": system_message, "hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "ask",
+        "permissionDecisionReason": reason}})
+
+
+# Printed when the crash handler itself fails: built without json.dumps, so it cannot fail too.
+LAST_RESORT_ASK = (
+    '{"systemMessage": "[dev-harness] hook crashed and its crash handler failed; this call was '
+    'not checked", "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": '
+    '"ask", "permissionDecisionReason": "[dev-harness] hook crashed and its crash handler failed; '
+    'this call was not checked. Approve it manually."}}')
+LAST_RESORT_SAY = ('{"systemMessage": "[dev-harness] hook crashed and its crash handler failed; '
+                   'this call was not checked"}')
+
+
+def crashed(what):
+    """The guard failed before it answered: ask for Bash, Read and Edit (Claude Code would let a
+    crashed hook's call through), a warning only for Notification. An answer already printed
+    stands (a second JSON object would spoil the first)."""
+    if ANSWERED:
+        return
+    guarded = mode_arg() in GUARDED
+    try:
+        message = f"[dev-harness] hook crashed: {what}; this call was not checked"
+        if CONFIG_WARNING:
+            message += " " + CONFIG_WARNING
+        if guarded:
+            text = ask_json(message + ". Approve it manually, or report the crash.", message)
+            take_output()
+            print(text)
+            sys.stdout.flush()
+        else:
+            say(message)
+    except BaseException:  # the crash handler itself failed: still answer, still exit 0
+        try:
+            take_output()
+            print(LAST_RESORT_ASK if guarded else LAST_RESORT_SAY)
+            sys.stdout.flush()
+        except BaseException:
+            pass
+
+
+WATCHDOG = None
+
+
+def start_watchdog(start):
+    """Answer "ask" and end the process once the deadline (plus WATCHDOG_GRACE) has passed and
+    no answer is on its way: for whatever hangs without a timeout of its own."""
+    global WATCHDOG
+    seconds = bash_rules.GUARD_SECONDS
+    reason = (f"[dev-harness] the guard did not finish within {seconds:g} s (something it reads "
+              "or runs hangs or is slow: git, a network folder, a FIFO in place of a file); this "
+              "call was not checked. Approve it manually.")
+    text = (ask_json(reason, reason) + "\n").encode("utf-8")
+
+    def fire():
+        if not OUTPUT_LOCK.acquire(blocking=False):
+            return  # the main thread is printing its answer
+        try:
+            view = memoryview(text)
+            while view:
+                view = view[os.write(1, view):]
+        finally:
+            os._exit(0)
+
+    WATCHDOG = threading.Timer(max(0.0, start + seconds + WATCHDOG_GRACE - time.monotonic()), fire)
+    WATCHDOG.daemon = True
+    WATCHDOG.start()
+
+
+def stop_watchdog():
+    """For callers in the same process (tests): no watchdog or deadline outlives main()."""
+    global WATCHDOG
+    if WATCHDOG is not None:
+        WATCHDOG.cancel()
+        WATCHDOG = None
+    if not IMPORT_ERROR:
+        bash_rules.DEADLINE = None
+
+
+def main(start=None):
+    """start: when the deadline counts from (START, when this file was loaded)."""
     if IMPORT_ERROR:
         guard_unavailable()
     try:
-        run()
-    except Exception as e:  # SystemExit (block/ask/allow) passes through
-        try:
-            message = f"[dev-harness] hook crashed: {type(e).__name__}: {e}; this call was not checked"
-            if CONFIG_WARNING:
-                message += " " + CONFIG_WARNING
-            if MODE in ("bash", "read") and looks_credential(MODE, DATA):
-                # owner decision: a credential-like call asks instead of passing unchecked
-                print(json.dumps({"systemMessage": message, "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse", "permissionDecision": "ask",
-                    "permissionDecisionReason": message.replace(
-                        "this call was not checked", "it looks like it touches a credential "
-                        "path, so approve it manually")}}))
-                sys.exit(0)
-            say(message)
-        except Exception:  # the crash handler itself failed: still say so, still exit 0
-            say("[dev-harness] hook crashed and its crash handler failed; this call was not checked")
+        run(START if start is None else start)
+    except SystemExit as e:
+        if e.code == 2:  # a block stays a block, answered or not
+            raise
+        if not (ANSWERED and e.code in (None, 0)):  # an exit nobody answered: a crash
+            crashed(f"exit {e.code!r} before an answer")
+    except BaseException as e:
+        crashed(f"{type(e).__name__}: {e}")
+    finally:
+        stop_watchdog()
     sys.exit(0)
 
 
-def run():
+def run(start):
     global MODE, DATA, CFG
     MODE = sys.argv[1] if len(sys.argv) > 1 else ""
     mode = MODE
-    DATA = data = load_input()
+    if mode in GUARDED:
+        bash_rules.DEADLINE = start + bash_rules.GUARD_SECONDS
+        start_watchdog(start)
+    DATA, problem = load_input()
+    data = DATA
+    if problem:
+        if mode in GUARDED:
+            ask(f"{problem}; this call was not checked. Approve it manually.")
+        add_warning(f"[dev-harness] {problem}; this call was not checked.")
     CFG = cfg = load_config(data.get("cwd"), data.get("session_id", ""))
     {"bash": guard_bash, "read": guard_read, "edit": guard_edit, "notify": notify}.get(
         mode, lambda d, c: None)(data, cfg)
+    if mode in GUARDED and bash_rules.out_of_time():  # a check cut short may have let it pass
+        ask(f"The guard ran out of time: its checks did not finish within "
+            f"{bash_rules.GUARD_SECONDS:g} s (a slow git, disk or network folder, or a very "
+            "large command), so this call was not checked in full. Approve it manually.")
     if mode in ("bash", "read", "edit", "notify"):  # allowed: only a config warning to show
         emit(pre_tool_use=mode != "notify")
 

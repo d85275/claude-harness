@@ -81,7 +81,7 @@ The guards check each Bash, Read, Edit and Write call. They ask you, block the c
 | Commit generated files such as `node_modules/` or `build/` | Asks you |
 | Reset all simulators or emulators while a build runs | Blocked |
 
-The guards match command text, so indirect forms (scripts, variables) can get through. They are guardrails, not a sandbox. Every rule and its known gaps: [docs/guards.md](docs/guards.md).
+The guards match command text, so indirect forms (scripts, variables) can get through. They are guardrails, not a sandbox: for files that must stay unread, use Claude Code's permission deny rules and sandbox ([the enforced boundary](docs/guards.md#the-enforced-boundary)). Every rule and its known gaps: [docs/guards.md](docs/guards.md).
 
 ## The ticket board
 

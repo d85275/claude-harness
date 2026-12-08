@@ -169,10 +169,18 @@ class CommitFilesTests(unittest.TestCase):
         d = self.repo("noncommit", ["build/out.txt"])
         with mock.patch.object(self.guard.bash_rules, "_git_bytes",
                                side_effect=AssertionError("no git call expected")):
-            for cmd in ["git status", "git add -A", "git commit-tree HEAD^{tree}", "echo git commit"]:
+            for cmd in ["git status", "git add -A", "git commit-tree HEAD^{tree}"]:
                 self.assertEqual(self.decide(cmd, d), "allow", cmd)
+            # CH-40: `echo git commit` does run the commit check (the word scan reads `git commit`
+            # in any simple command); the failing git above used to end in a notice and allow,
+            # which hid that. A check that fails now asks.
+            self.assertEqual(self.decide("echo git commit", d), "ask")
 
-    def test_git_failure_allows_with_warning(self):
+    def reason(self, out):
+        return out["hookSpecificOutput"]["permissionDecisionReason"]
+
+    def test_git_failure_outside_any_repository_allows_with_warning(self):
+        # No .git above the folder: `git commit` fails there and adds nothing (CH-40 keeps this).
         plain = os.path.join(self.root, "plain")
         os.makedirs(plain)
         decision, out = self.run_guard("git commit -m x", plain)
@@ -181,14 +189,52 @@ class CommitFilesTests(unittest.TestCase):
         self.assertIn("could not check staged files:",
                       out["hookSpecificOutput"]["additionalContext"])
 
-    def test_git_deadline_allows_with_warning(self):
+    def test_a_missing_folder_is_not_read_as_no_repository(self):
+        # `git -C / -C rel/repo commit` runs in /rel/repo, but the guard joins each -C to the
+        # working directory: a folder that does not exist must ask, not fall into the exception.
+        plain = os.path.join(self.root, "plain-missing")
+        os.makedirs(plain)
+        missing = os.path.join(plain, "no", "such", "dir")
+        self.assertFalse(self.guard.bash_rules.no_repository(missing))
+        self.assertTrue(self.guard.bash_rules.no_repository(plain))
+        decision, out = self.run_guard("git -C no/such/dir commit -m x", plain)
+        self.assertEqual(decision, "ask")
+        self.assertIn("approve manually", self.reason(out))
+
+    def test_git_failure_in_a_repository_asks(self):
+        # CH-40: was allow with a warning.
+        d = self.repo("broken", [])
+
+        def failing(folder, args, deadline, data=None):
+            return subprocess.CompletedProcess(args, 128, b"", b"fatal: bad index\n")
+        with mock.patch.object(self.guard.bash_rules, "_git_bytes", failing):
+            decision, out = self.run_guard("git commit -m x", d)
+        self.assertEqual(decision, "ask")
+        self.assertIn("could not check staged files (fatal: bad index)", self.reason(out))
+        self.assertIn("approve manually", self.reason(out))
+
+    def test_git_dir_in_the_environment_is_not_read_as_no_repository(self):
+        plain = os.path.join(self.root, "plain4")
+        os.makedirs(plain)
+        with mock.patch.dict(os.environ, {"GIT_DIR": os.path.join(self.root, "x.git")}):
+            self.assertEqual(self.decide("git commit -m x", plain), "ask")
+
+    def test_git_deadline_asks(self):
+        # CH-40: was allow with a warning.
         d = self.repo("slow", ["build/out.txt"])
         with mock.patch.object(self.guard.bash_rules.subprocess, "run",
                                side_effect=subprocess.TimeoutExpired("git", 3)):
             decision, out = self.run_guard("git commit -m x", d)
-        self.assertEqual(decision, "allow")
-        self.assertIn("could not check staged files: git took longer than 3 s",
-                      out["systemMessage"])
+        self.assertEqual(decision, "ask")
+        self.assertIn("could not check staged files (git took longer than 3 s)", self.reason(out))
+
+    def test_missing_git_asks(self):
+        d = self.repo("nogit", [])
+        with mock.patch.object(self.guard.bash_rules.subprocess, "run",
+                               side_effect=FileNotFoundError("git")):
+            decision, out = self.run_guard("git commit -m x", d)
+        self.assertEqual(decision, "ask")
+        self.assertIn("could not check staged files", self.reason(out))
 
     def test_one_deadline_is_shared(self):
         d = self.repo("shared", ["secret.txt"])
@@ -203,8 +249,8 @@ class CommitFilesTests(unittest.TestCase):
         with mock.patch.object(self.guard.bash_rules, "time", fake_time), \
                 mock.patch.object(self.guard.bash_rules.subprocess, "run", slow_run):
             decision, out = self.run_guard("git commit -m x", d)
-        self.assertEqual(decision, "allow")
-        self.assertIn("could not check staged files", out["systemMessage"])
+        self.assertEqual(decision, "ask")  # CH-40: was allow with a warning
+        self.assertIn("could not check staged files (git took longer than 3 s)", self.reason(out))
 
     def test_warning_does_not_leak_between_calls(self):
         plain = os.path.join(self.root, "plain2")

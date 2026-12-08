@@ -23,6 +23,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:  # python3 -I omits it
     sys.path.insert(0, _HERE)
 import harness_config  # noqa: E402
+import shell_check  # noqa: E402
 from shell_check import (DATA_TEXT_UNSAFE, DEFAULT_PROTECTED_CONFIGS,  # noqa: E402, F401
                          GIT_OPTIONS_WITH_VALUE, PUBLISH_COMMANDS, SHADOWED_OWNER, _OPTS,
                          ShellCheck, data_text_unsafe, outside_and_openings)
@@ -68,8 +69,53 @@ PRESET_MARKERS = {
     "android-emulators": ((), ("gradlew",)),
 }
 SKIP_DIRS = ("node_modules",)  # plus every dot folder: never listed one level down
-CREDENTIAL_SECONDS = 4  # time for the credential pass; the hook timeout (10 s) would allow
+CREDENTIAL_SECONDS = 4  # time for the credential pass, inside the overall deadline below
 NOTICES = []  # warnings from the last check(); guard.py shows them as systemMessage
+# CH-40: one overall deadline for a whole guard run, shared by every pass: the credential pass,
+# both ShellChecks (their work budget), and every git and pgrep call. Claude Code allows a call
+# whose hook times out (hooks.json: 10 s), so it stays well under that. guard.py sets DEADLINE (a
+# time.monotonic() value) for Bash, Read and Edit and asks once it has passed; None (a direct
+# call, as in most tests) leaves each step with only its own limit.
+GUARD_SECONDS = 7
+DEADLINE = None
+
+
+def seconds_left(limit):
+    """A step's own time limit, cut to what is left before DEADLINE (0 or less: none left)."""
+    if DEADLINE is None:
+        return limit
+    return min(limit, DEADLINE - time.monotonic())
+
+
+def out_of_time():
+    """Has the overall deadline passed? A step cut short by it cannot vouch for the call."""
+    return DEADLINE is not None and time.monotonic() >= DEADLINE
+
+
+def step_timeout(deadline, floor=0.0):
+    """Seconds a subprocess may run before its step's deadline (at least floor), never past
+    DEADLINE. Raises subprocess.TimeoutExpired when no time is left."""
+    left = max(deadline - time.monotonic(), floor)
+    if DEADLINE is not None:
+        left = min(left, DEADLINE - time.monotonic())
+    if left <= 0:
+        raise subprocess.TimeoutExpired("git", 0)
+    return left
+
+
+def within_deadline(shell):
+    """A ShellCheck's work budget ends no later than DEADLINE."""
+    if DEADLINE is not None:
+        shell.deadline = min(shell.deadline, DEADLINE)
+    return shell
+
+
+def time_ask(cmd):
+    return ("ask", f"The guard ran out of time: its checks did not finish within {GUARD_SECONDS} s "
+            "(a slow git, disk or network folder, or a very large command), so this command was "
+            f"not checked in full. Approve it manually. Command: {cmd[:200]}")
+
+
 class DataText:
     """The command as the credential, device-reset and always-ask rules read it (CH-10, CH-33):
     a hit that lies entirely inside the body of a proven data heredoc (CH-03's spans from
@@ -113,7 +159,10 @@ def unglue(token):
 
 
 def matches(path, globs, cwd, roots=()):
-    """Does a path hit one of the globs (also used by the Read and Edit guards)?"""
+    """Does a path hit one of the globs (also used by the Read and Edit guards)? On a file system
+    that ignores letter case (shell_check.CASE_INSENSITIVE, as the config-write matcher uses) a
+    path also hits in any letter case (CH-40: `.ENV` is `.env` there). The .example/.sample/
+    .template exemption stays case-sensitive, so folding never lets more through."""
     if not path or os.path.basename(path).endswith((".example", ".sample", ".template")):
         return False
     path = os.path.expanduser(path)
@@ -122,11 +171,15 @@ def matches(path, globs, cwd, roots=()):
     candidates = {path, absolute, rel, os.path.basename(path)}
     for root in roots or ():
         candidates.add(os.path.relpath(absolute, root))
+    fold = shell_check.CASE_INSENSITIVE
     for g in globs:
         variants = {g, g.replace("**/", "")}
         for c in candidates:
             for v in variants:
                 if fnmatch.fnmatch(c, v) or fnmatch.fnmatch(c, "*/" + v):
+                    return True
+                if fold and (fnmatch.fnmatch(c.lower(), v.lower())
+                             or fnmatch.fnmatch(c.lower(), "*/" + v.lower())):
                     return True
     return False
 
@@ -181,8 +234,8 @@ def other_build_running(pattern="xcodebuild"):
     """True or False; None when pgrep is missing, times out or fails (cannot tell)."""
     # Idle Gradle daemons live for hours, so only active builds/tests count.
     try:
-        done = subprocess.run(["pgrep", "-f", pattern],
-                              capture_output=True, text=True, timeout=5)
+        done = subprocess.run(["pgrep", "-f", pattern], capture_output=True, text=True,
+                              timeout=step_timeout(time.monotonic() + 5))
     except Exception:
         return None
     if done.returncode not in (0, 1):  # 1 = no match; anything else is an error
@@ -219,7 +272,7 @@ def check(cmd, cfg, cwd, roots):
     # words (shlex is quadratic in one long word). Either way a hit blocks as always, and a
     # deadline (well under the 10 s hook timeout, which would allow) turns "ran out of time" into ask.
     # Paths are read outside data heredoc bodies only (CH-10); the read verb may be anywhere.
-    deadline = time.monotonic() + CREDENTIAL_SECONDS
+    deadline = time.monotonic() + seconds_left(CREDENTIAL_SECONDS)
     too_large = len(cmd) > shell_scan.LONGEST_COMMAND
     try:
         tokens = text.outside.split() if too_large else shlex.split(text.outside, posix=True)
@@ -242,6 +295,8 @@ def check(cmd, cfg, cwd, roots):
             if matches(t, protected, cwd, roots):
                 return ("block", f"Command would read or copy a protected credential path ({t}). "
                         "Report paths only; never print or copy credential contents.")
+    if too_large and out_of_time():
+        return time_ask(cmd)
     if too_large:
         return ("ask", f"Command too large to check ({len(cmd)} characters); approve manually. The "
                 "credential, push policy and protected-config checks did not finish within their "
@@ -249,13 +304,15 @@ def check(cmd, cfg, cwd, roots):
                 f"Command: {cmd[:200]}")
     try:
         configs = cfg.get("protectedConfigs")
-        shell = ShellCheck(dict(cfg, protectedConfigs=[
-            *(configs if isinstance(configs, list) else []), HOOKS_FOLDER_GLOB]), cwd, roots)
+        shell = within_deadline(ShellCheck(dict(cfg, protectedConfigs=[
+            *(configs if isinstance(configs, list) else []), HOOKS_FOLDER_GLOB]), cwd, roots))
         shell.run(cmd)
         expand_globs(shell)
         git_state = git_state_hits(shell)
         commit_dirs = commit_folders(shell)
     except CheckTooLarge:
+        if out_of_time():
+            return time_ask(cmd)
         return ("ask", "Command too large to check; approve manually. The push policy and "
                 "protected-config checks did not finish within their work budget. "
                 f"Command: {cmd[:200]}")
@@ -299,6 +356,8 @@ def check(cmd, cfg, cwd, roots):
         if text.search(pattern):
             return ("ask", "Outward-facing or destructive command needs the owner's explicit OK: "
                     f"{cmd[:200]}")
+    if out_of_time():  # a step cut short by the deadline (a git call, a search) may have passed it
+        return time_ask(cmd)
     return None
 
 
@@ -651,7 +710,7 @@ def _search_text_only(cmd, cfg, cwd, roots):
     rest = cmd
     for a, b in reversed(places):
         rest = rest[:a] + "x" + rest[b:]
-    check = ShellCheck(dict(cfg, protectedConfigs=[]), cwd, roots)
+    check = within_deadline(ShellCheck(dict(cfg, protectedConfigs=[]), cwd, roots))
     check.run(rest)
     return not check.publish
 
@@ -669,11 +728,11 @@ def push_policy_files_changed(cwd):
         specs = ["--", ":(top,glob)**/.claude/harness.json", *(os.path.realpath(p) for p in paths)]
         status = subprocess.run(git + ["status", "--porcelain", "--ignored",
                                        "--untracked-files=all"] + specs,
-                                capture_output=True, text=True, timeout=3)
+                                capture_output=True, text=True, timeout=step_timeout(deadline))
         if status.returncode != 0 or status.stdout.strip():
             return True
         listed = subprocess.run(git + ["ls-files", "-v"] + specs, capture_output=True, text=True,
-                                timeout=max(0.1, deadline - time.monotonic()))
+                                timeout=step_timeout(deadline, 0.1))
     except Exception:
         return True
     if listed.returncode != 0:
@@ -812,7 +871,7 @@ def worktree_count(folder):
     try:
         out = subprocess.run(["git", "--no-optional-locks", "-C", folder, "worktree", "list",
                               "--porcelain"], capture_output=True, text=True,
-                             timeout=WORKTREE_SECONDS)
+                             timeout=step_timeout(time.monotonic() + WORKTREE_SECONDS))
     except Exception:
         return None
     if out.returncode != 0:
@@ -889,11 +948,8 @@ def commit_folders(shell):
 
 
 def _git_bytes(folder, args, deadline, data=None):
-    left = deadline - time.monotonic()
-    if left <= 0:
-        raise subprocess.TimeoutExpired("git", COMMIT_GIT_SECONDS)
     return subprocess.run(["git", "--no-optional-locks", "-C", folder, *args], input=data,
-                          capture_output=True, timeout=left)
+                          capture_output=True, timeout=step_timeout(deadline))
 
 
 def _git_error(result):
@@ -957,9 +1013,36 @@ def staged_generated(folder, board_path, project_roots, deadline, found):
         found += [n for n in names if n in flagged and n not in found]
 
 
+def no_repository(folder):
+    """True only when git cannot find a repository for folder, so `git commit` there fails
+    without adding anything: no GIT_DIR or GIT_WORK_TREE in the environment, and no `.git` and no
+    `HEAD` (a bare repository or a git dir) in the folder or any parent. A folder that does not
+    exist is doubt (a chain of `-C` values may resolve elsewhere). Any doubt: False."""
+    if os.environ.get("GIT_DIR") or os.environ.get("GIT_WORK_TREE"):
+        return False
+    try:
+        if not os.path.isdir(folder):
+            return False
+        d = os.path.realpath(folder)
+        while True:
+            if os.path.lexists(os.path.join(d, ".git")) or os.path.lexists(os.path.join(d, "HEAD")):
+                return False
+            parent = os.path.dirname(d)
+            if parent == d:
+                return True
+            d = parent
+    except Exception:
+        return False
+
+
 def commit_ask(folders, cfg, cmd, roots=()):
-    """("ask", message) when a `git commit` would add generated or ignored-looking files. When git
-    cannot say, a notice is added (never silent); hits found before the failure still ask."""
+    """("ask", message) when a `git commit` would add generated or ignored-looking files, or when
+    git cannot say (CH-40: a git error or timeout asks "could not check staged files"; before, it
+    only added a notice). Hits found before a failure are listed, the failure is a notice then.
+    Notices only, as before: a git error in a folder with no repository at all (no_repository:
+    the commit fails there too), the forms that cannot be checked at all (a commit after `cd`,
+    --git-dir, --work-tree, GIT_DIR; see commit_folders), an empty boardPath and the folders past
+    COMMIT_FOLDER_LIMIT."""
     tickets = cfg.get("tickets")
     board = tickets.get("boardPath") if isinstance(tickets, dict) else None
     if not isinstance(board, str):
@@ -974,13 +1057,25 @@ def commit_ask(folders, cfg, cmd, roots=()):
         _notice(f"{len(folders) - COMMIT_FOLDER_LIMIT} folders not checked (more than "
                 f"{COMMIT_FOLDER_LIMIT} commits)")
         folders = folders[:COMMIT_FOLDER_LIMIT]
+    failures = []
     for folder in folders:
         try:
             staged_generated(folder, board, roots, deadline, found)
         except subprocess.TimeoutExpired:
-            _notice(f"git took longer than {COMMIT_GIT_SECONDS} s")
+            failures.append(f"git took longer than {COMMIT_GIT_SECONDS} s")
         except Exception as e:
-            _notice(str(e) or type(e).__name__)
+            if no_repository(folder):  # the commit fails there too: nothing it could add
+                _notice(f"{str(e) or type(e).__name__} (not in a git repository)")
+            else:
+                failures.append(str(e) or type(e).__name__)
+    failures = list(dict.fromkeys(failures))
+    if not found and failures:
+        if out_of_time():  # cut short by the overall deadline, not by git itself
+            return time_ask(cmd)
+        return ("ask", f"git commit: could not check staged files ({'; '.join(failures)}); "
+                f"approve manually. Command: {cmd[:200]}")
+    for failure in failures:
+        _notice(failure)
     if not found:
         return None
     shown = ", ".join(found[:LISTED_PATHS])

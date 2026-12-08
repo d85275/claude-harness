@@ -96,15 +96,28 @@ class ImportFailureTests(TempCase):
 
 
 class LoadInputTests(TempCase):
-    def test_unreadable_input_is_reported(self):
+    def test_unreadable_input_asks(self):
+        # CH-40: was allow plus a warning; Bash, Read and Edit now ask.
+        for mode in ("bash", "read", "edit"):
+            for raw in ("", "{not json", "[1, 2]"):
+                with self.subTest(mode=mode, raw=raw):
+                    proc = run_guard(mode, None, raw=raw)
+                    self.assertEqual(proc.returncode, 0)
+                    self.assertEqual(decision(proc), "ask")
+                    reason = json.loads(proc.stdout)["hookSpecificOutput"][
+                        "permissionDecisionReason"]
+                    self.assertIn("hook input", reason)
+                    self.assertIn("not checked", reason)
+
+    def test_unreadable_input_only_warns_for_notifications(self):
         for raw in ("", "{not json", "[1, 2]"):
             with self.subTest(raw=raw):
-                proc = run_guard("bash", None, raw=raw)
+                proc = run_guard("notify", None, raw=raw)
                 self.assertEqual(proc.returncode, 0)
+                self.assertEqual(decision(proc), "allow")
                 out = json.loads(proc.stdout)
                 self.assertIn("hook input", out["systemMessage"])
                 self.assertIn("not checked", out["systemMessage"])
-                self.assertIn("hook input", out["hookSpecificOutput"]["additionalContext"])
 
     def test_readable_input_has_no_warning(self):
         proc = run_guard("bash", {"tool_input": {"command": "ls"}, "cwd": self.cwd},
@@ -242,66 +255,48 @@ class CrashTests(TempCase):
                 self.assertEqual(proc.returncode, 0)
                 self.assertEqual(decision(proc), "ask")
                 self.assertIn("hook crashed", proc.stdout)
-                self.assertIn("credential", proc.stdout)
+                # CH-40: the reason no longer names credentials; every crash asks the same way.
+                self.assertIn("Approve it manually", proc.stdout)
 
-    def test_other_calls_keep_allow_plus_warning(self):
+    def test_other_calls_ask_too(self):
+        # CH-40: was allow plus a warning (only credential-like calls asked); every crash asks.
         for mode, tool_input in (("read", {"file_path": "README.md"}),
                                  ("bash", {"command": "cat README.md"}),
                                  ("bash", {"command": "grep environment notes.txt"})):
             with self.subTest(tool_input=tool_input):
                 proc = self.crash(mode, tool_input)
                 self.assertEqual(proc.returncode, 0)
-                self.assertEqual(decision(proc), "allow")
+                self.assertEqual(decision(proc), "ask")
                 self.assertIn("hook crashed", json.loads(proc.stdout)["systemMessage"])
 
-    def test_odd_tool_input_does_not_break_the_crash_handler(self):
-        for mode, tool_input in (("bash", "x"), ("read", [1]), ("bash", 5)):
+    def test_odd_tool_input_asks(self):
+        for mode, tool_input in (("bash", "x"), ("read", [1]), ("bash", 5), ("edit", "x")):
             with self.subTest(mode=mode, tool_input=tool_input):
                 proc = run_guard(mode, {"tool_input": tool_input, "cwd": "/tmp"},
                                  env={"TMPDIR": self.markers})
                 self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(decision(proc), "ask")
                 self.assertIn("hook crashed", json.loads(proc.stdout)["systemMessage"])
 
     def test_last_resort_when_the_crash_handler_fails(self):
         import guard
         with mock.patch.object(guard, "run", side_effect=ValueError("boom")), \
-                mock.patch.object(guard, "looks_credential", side_effect=RuntimeError("again")), \
+                mock.patch.object(guard.json, "dumps", side_effect=RuntimeError("again")), \
                 mock.patch.object(guard, "MODE", "bash"), \
+                mock.patch.object(guard, "ANSWERED", False), \
                 mock.patch.object(guard.sys, "argv", ["guard.py", "bash"]):
             out = io.StringIO()
             with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
                 guard.main()
         self.assertEqual(cm.exception.code, 0)
-        self.assertIn("crash handler failed", json.loads(out.getvalue())["systemMessage"])
+        answer = json.loads(out.getvalue())
+        self.assertIn("crash handler failed", answer["systemMessage"])
+        self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "ask")
 
-    def test_edit_crash_stays_allow(self):
+    def test_edit_crash_asks(self):
+        # CH-40: was allow.
         proc = self.crash("edit", {"file_path": "a.pem", "old_string": "a", "new_string": "b"})
-        self.assertEqual(decision(proc), "allow")
-
-
-class LooksCredentialTests(TempCase):
-    def looks(self, mode, tool_input, cfg):
-        import guard
-        with mock.patch.object(guard, "CFG", cfg), mock.patch.object(guard, "PROJECT_ROOTS", []):
-            return guard.looks_credential(mode, {"tool_input": tool_input, "cwd": self.cwd})
-
-    def test_configured_glob_with_quoted_path(self):
-        cfg = {"protectedPaths": ["secrets/**"]}
-        self.assertTrue(self.looks("bash", {"command": "cat 'secrets/token.txt'"}, cfg))
-        self.assertTrue(self.looks("bash", {"command": 'cat "secrets/token.txt" | wc'}, cfg))
-        self.assertFalse(self.looks("bash", {"command": "cat notes/token.txt"}, cfg))
-
-    def test_unloaded_config_cannot_tell(self):
-        self.assertTrue(self.looks("bash", {"command": "cat notes.txt"}, None))
-
-    def test_unbalanced_quote_falls_back_to_plain_words(self):
-        cfg = {"protectedPaths": ["secrets/**"]}
-        self.assertTrue(self.looks("bash", {"command": "cat secrets/token.txt 'oops"}, cfg))
-
-    def test_odd_input_cannot_tell(self):
-        import guard
-        self.assertTrue(guard.looks_credential("bash", {"tool_input": "x"}))
-        self.assertTrue(guard.looks_credential("read", {"tool_input": [1]}))
+        self.assertEqual(decision(proc), "ask")
 
 
 class SizeCapTests(TempCase):
