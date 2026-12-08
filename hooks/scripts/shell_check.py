@@ -45,8 +45,49 @@ CONFIG_WRITE_VERBS = {"cp", "mv", "install", "ln", "rsync", "dd", "truncate", "r
 CONFIG_TREE_VERBS = {"rm", "unlink", "chmod", "chown", "chgrp", "checkout", "restore"}
 IN_PLACE_EDITORS = {"sed", "gsed", "perl", "ruby", "awk", "gawk"}  # with -i
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
-INTERPRETER = re.compile(r"(?:python[\d.]*|node|nodejs|ruby|perl|bun|deno|swift|osascript)$")
+INTERPRETER = re.compile(r"(?:python[\d.]*|node|nodejs|ruby|perl|bun|deno|swift|osascript"
+                         r"|php[\d.]*|lua[\d.]*|luajit|[gmn]?awk)$")  # CH-45: php, lua, awk
 CODE_OPTION = re.compile(r"-[a-zA-Z]*[ceE]|--eval|--print|-p")  # the next word is code
+# CH-45: code glued to its option, also after flags in one word (`-c'...'`, `-Ic'...'`); the
+# first c/e/E counts, so the code read is the longest the word can hold. `--eval=CODE`.
+GLUED_CODE = re.compile(r"-[a-zA-Z]*?[ceE](.+)", re.DOTALL)
+LONG_CODE = re.compile(r"(?:--eval|--print)=(.*)", re.DOTALL)
+PHP = re.compile(r"php[\d.]*")
+# php -r CODE, -B/-R/-E begin/per-line/end code (long: --run, --process-begin/-code/-end);
+# php's getopt also reads `-nr CODE`, `-rCODE`, `--run=CODE`
+PHP_CODE_OPTION = re.compile(r"-[a-zA-Z]*[rBRE]|--run|--process-(?:begin|code|end)")
+PHP_GLUED_CODE = re.compile(r"-[a-zA-Z]*?[rBRE](.+)|(?:--run|--process-(?:begin|code|end))=(.*)",
+                            re.DOTALL)
+# The words that stop the option loop: python's script from stdin or a module.
+OPTION_LOOP_END = ("-", "-m")
+# CH-45: options that take the next word as their value, so the option loop goes on past it to a
+# code option (`python3 -W ignore -c ...`, `node -r ./x.js -e ...`), also at the end of a cluster
+# of short options (`python3 -IW ignore -c`, `ruby -wr json -e`). A value that starts with - is
+# read as an option too, so listing too many only reads more words as code, never fewer.
+VALUE_OPTIONS = [
+    (re.compile(r"python[\d.]*"), {"-W", "-X", "--check-hash-based-pycs"}),
+    (re.compile(r"nodejs|node"), {"-r", "--require", "--import", "--loader",
+                                  "--experimental-loader", "-C", "--conditions", "--input-type",
+                                  "--env-file", "--title", "--inspect-port", "--stack-size",
+                                  "--redirect-warnings"}),
+    (re.compile(r"bun"), {"-r", "--preload", "--cwd"}),
+    (re.compile(r"ruby"), {"-I", "-r", "-C", "-E", "-F"}),
+    (re.compile(r"perl"), {"-I"}),
+    (PHP, {"-c", "-d", "-z", "-t", "-S"}),
+    (re.compile(r"lua[\d.]*|luajit"), {"-l", "-j"}),
+]
+# awk: the program is the first operand, unless -f/-E (a program file) or gawk's -e/--source
+# (program text) gives it. Short options as getopt reads them: a letter in AWK_VALUE_LETTERS
+# takes the rest of the word, or else the next word, as its value. Every option value is read as
+# code too (`-v f=lint.xml`, `-W source=...`, and a value that another awk reads differently).
+# Only an exact -f, -E or -e, --file, --exec or --source, or a prefix of one (`--sou`, as gawk
+# allows), with its value in the next word, means the first operand is input, not the program;
+# glued (`-eX`, `--source=X`) the operand is read too, since macOS awk ignores those options.
+AWK = re.compile(r"[gmn]?awk")
+AWK_VALUE_LETTERS = set("FvilWfEe")
+AWK_PROGRAM_LETTERS = set("fEe")
+AWK_LONG = {"--field-separator": False, "--assign": False, "--include": False, "--load": False,
+            "--file": True, "--exec": True, "--source": True}  # True: it gives the program
 RAW_REDIRECT = re.compile(r"(?:>>?|>\||&>>?)[ \t]*[\"']?([^\s;&|<>()\"'`]+)")
 # CH-41: a word made only of `*` (`2 * 3`, `a ** 2`, `import *`) is not a glob in python or node
 # code that is the whole command (ShellCheck.stars_stay_inert) and holds none of these: a call
@@ -57,6 +98,12 @@ STAR_REACHES_GLOB = re.compile(
     r"system|popen|subprocess|shell|exec|spawn|glob(?!als?\b)|fnmatch|child_process|rimraf"
     r"|\bdel\b|deletesync|minimatch|micromatch|picomatch|`", re.IGNORECASE)
 STAR_INTERPRETER = re.compile(r"python|python3(?:\.\d+)?|node")  # fullmatch; the only ones
+# CH-45: an awk program gets the same rule (`awk '{print $1 * 2}' f`), when no interpreter code
+# in the command has a `|` either (`print | "sh"`, `"ls *" | getline` hand text to a shell; a
+# `||` is a logical or) or an `@` (a gawk indirect call, `f = "sys" "tem"; @f(...)`, names its
+# function at run time). Not php or lua: a `*` stays a glob.
+STAR_AWK = re.compile(r"[gmn]?awk")  # fullmatch
+AWK_PIPE = re.compile(r"(?<!\|)\|(?!\|)|@")
 # Shell text that changes the code bash hands over: `$x`, `${`, `$(`, a backtick, a line joined.
 SHELL_SPLICE = re.compile(r"\\\n|\$\S|`")
 # Does the file system ignore letter case? The default macOS file system does. For each hook
@@ -248,6 +295,8 @@ class ShellCheck(shell_scan.Budget):
         self.matcher = ConfigMatcher(DEFAULT_PROTECTED_CONFIGS + cfg.get("protectedConfigs", []),
                                      self.cwd, roots)
         self.inert_stars = []  # (word, bases, from a heredoc body) held back by code() (CH-41)
+        self.awk_star = False  # one of them is from awk code (CH-45)
+        self.code_pipe = False  # some interpreter code has a `|` (not `||`) or `@` (CH-45)
         self.top = None  # (command, full, main, heredocs) of the outermost text (CH-41)
         self.publish = False
         self.config_hit = None   # the written word that hit
@@ -414,24 +463,81 @@ class ShellCheck(shell_scan.Budget):
         """Code for an interpreter (name: its command name; heredoc: the code is a heredoc body):
         any path-like word in it that names a protected config, and git push spelled as separate
         arguments (`["git", "push"]`). A word made only of `*` in python or node code without a
-        STAR_REACHES_GLOB word is held back; run() checks it unless stars_stay_inert (CH-41)."""
+        STAR_REACHES_GLOB word (or awk code without one, CH-45) is held back; run() checks it
+        unless stars_stay_inert (CH-41; for awk also no `|` or `@` in any code of the command)."""
         if re.search(r"\bgit\b['\"]?\s*,\s*['\"]push\b", text, re.IGNORECASE):
             self.publish = True
         words = list(dict.fromkeys(PATHLIKE.findall(text)))
         self.tick(len(words))
-        narrow = bool(STAR_INTERPRETER.fullmatch(name)) and not STAR_REACHES_GLOB.search(text)
+        self.code_pipe = self.code_pipe or bool(AWK_PIPE.search(text))
+        awk = bool(STAR_AWK.fullmatch(name))
+        narrow = ((bool(STAR_INTERPRETER.fullmatch(name)) or (awk and not AWK_PIPE.search(text)))
+                  and not STAR_REACHES_GLOB.search(text))
         for w in words:
             if narrow and not w.strip("*"):  # `*`, `**` alone: 2 * 3, a ** 2
                 self.inert_stars.append((w, list(bases), heredoc))
+                self.awk_star = self.awk_star or awk
                 continue
             self.candidate(w, bases, via=("interpreter code", w))
 
+    def awk_code(self, seg, j, bases, name):
+        """CH-45: read the program of an awk command whose options start at seg[j], and every
+        option value, as code (see AWK_VALUE_LETTERS). Unknown options count as flags, so a value
+        they take is read as the program: when unsure, more is read, never less. A next-word
+        value that starts with - is read as code and then as an option too (`awk -e -- PROG`,
+        `awk -e -v x=1 PROG`: macOS awk ignores -e and runs PROG), and gives no program."""
+        given = False  # the program came with an option: the first operand is input
+
+        def next_value(gives):  # the next word as a value; j stays on it if it is an option
+            nonlocal j, given
+            nxt = seg[j + 1]
+            if nxt.startswith("-"):
+                return nxt
+            j += 1
+            given = given or gives
+            return nxt
+
+        while j < len(seg):
+            w = seg[j]
+            if w == "--":
+                j += 1
+                break
+            if not w.startswith("-") or w == "-":
+                break
+            value = None
+            if w.startswith("--"):
+                key, eq, value = w.partition("=")
+                found = [k for k in AWK_LONG if k.startswith(key)] if len(key) > 2 else []
+                program = AWK_LONG.get(key, AWK_LONG[found[0]] if len(found) == 1 else None)
+                if program is None:
+                    value = None
+                elif not eq and j + 1 < len(seg):  # glued (`--source=X`): the operand is read
+                    value = next_value(program)
+            else:
+                for k, letter in enumerate(w[1:], 2):  # a cluster of short options, as getopt
+                    if letter in AWK_VALUE_LETTERS:
+                        value = w[k:]
+                        if not value and j + 1 < len(seg):
+                            # only `-f X`, `-E X`, `-e X` give the program: glued, or after other
+                            # letters, the operand is read too
+                            value = next_value(w == "-" + letter
+                                               and letter in AWK_PROGRAM_LETTERS)
+                        break
+            if value:
+                self.code(value, bases, name)
+            j += 1
+        if not given and j < len(seg):
+            self.code(seg[j], bases, name)
+
     def stars_stay_inert(self):
         """CH-41: the `*` words code() held back stay out of the check only when the command is
-        that one python/node command: no nested shell text; no operator or redirection outside
-        its one heredoc and nothing after that heredoc; no STAR_REACHES_GLOB word anywhere; no
-        SHELL_SPLICE outside single quotes, or in a heredoc body with an unquoted delimiter."""
+        that one python/node (or awk) command: no nested shell text; no operator or redirection
+        outside its one heredoc and nothing after that heredoc; no STAR_REACHES_GLOB word
+        anywhere; no SHELL_SPLICE outside single quotes, or in a heredoc body with an unquoted
+        delimiter."""
         if len(self.texts) != 1 or self.top is None:
+            return False
+        if self.awk_star and self.code_pipe:  # CH-45: `awk -v x='*' '{print x | "sh"}'`, `@f(x)`
             return False
         cmd, full, main, docs = self.top
         if len(docs) > 1 or STAR_REACHES_GLOB.search(cmd) or STAR_REACHES_GLOB.search(full):
@@ -471,14 +577,15 @@ class ShellCheck(shell_scan.Budget):
             self.top = (text, full, main, docs)
         for line, body, data in docs:  # non-data bodies are in main, checked as commands too
             self.tick()
-            line_words = [os.path.basename(w).lower()
+            # CH-45: quotes and backslashes do not hide the name (`"python3" - <<'EOF'`).
+            line_words = [os.path.basename(re.sub(r"[\"'\\]", "", w)).lower()
                           for w in re.split(r"[\s;&|()<>]+", line) if w]
             if not data and any(INTERPRETER.match(x) for x in line_words):
                 # CH-41: only the command word itself counts as the interpreter (`sh -s python3`),
-                # given as a bare name (not `./python3`), and only when the body is the program:
-                # `python3 - <<EOF` or `python3 <<EOF`, not `python3 x.py <<EOF`.
+                # given as a bare name (not `./python3`, not quoted), and only when the body is
+                # the program: `python3 - <<EOF` or `python3 <<EOF`, not `python3 x.py <<EOF`.
                 head = line.split("<<", 1)[0].split()
-                body_is_code = (len(head) in (1, 2) and "/" not in head[0]
+                body_is_code = (len(head) in (1, 2) and not re.search(r"[/\"'\\]", head[0])
                                 and head[1:] in ([], ["-"]))
                 self.code(body, bases, line_words[0] if body_is_code else "", True)
             if not data:  # the body is read as commands or code (CH-31)
@@ -660,16 +767,33 @@ class ShellCheck(shell_scan.Budget):
                 j = i + 1
                 # CH-41: only the command word itself narrows, as a bare name (not `./python3`)
                 run_as = name if i == 0 and "/" not in seg[0] else ""
+                if AWK.fullmatch(name):
+                    self.awk_code(seg, j, seg_bases, run_as)
+                    j = len(seg)
                 if j < len(seg) and seg[j] == "eval" and j + 1 < len(seg):  # deno eval CODE
                     self.code(seg[j + 1], seg_bases, run_as)
-                while j < len(seg) and seg[j].startswith("-") and seg[j] not in ("-", "-m"):
-                    if CODE_OPTION.fullmatch(seg[j]) and j + 1 < len(seg):
-                        self.code(seg[j + 1], seg_bases, run_as)
-                        j += 2
+                php = bool(PHP.fullmatch(name))
+                values = next((v for p, v in VALUE_OPTIONS if p.fullmatch(name)), set())
+                while j < len(seg) and seg[j].startswith("-") and seg[j] not in OPTION_LOOP_END:
+                    w = seg[j]
+                    if (CODE_OPTION.fullmatch(w) or (php and PHP_CODE_OPTION.fullmatch(w))) \
+                            and j + 1 < len(seg):
+                        nxt = seg[j + 1]
+                        self.code(nxt, seg_bases, run_as)
+                        # CH-45: a code word that is an option is read as one too (`python3 -E
+                        # -c CODE`: python's -E is a flag, not code), unless it would end the
+                        # loop (`perl -e - -e CODE`): then it is skipped as code
+                        j += (1 if nxt.startswith("-") and nxt not in OPTION_LOOP_END else 2)
                         continue
-                    if re.match(r"-[ceE].", seg[j]):  # code glued to the option
-                        self.code(seg[j][2:], seg_bases, run_as)
-                    j += 1
+                    for glued in (GLUED_CODE.fullmatch(w), LONG_CODE.fullmatch(w),
+                                  php and PHP_GLUED_CODE.fullmatch(w)):
+                        if glued:  # code glued to the option
+                            self.code(next(g for g in glued.groups() if g is not None),
+                                      seg_bases, run_as)
+                    takes_value = w in values or (  # also at the end of a cluster: `-IW x`
+                        bool(re.fullmatch(r"-[a-zA-Z]{2,}", w)) and "-" + w[-1] in values)
+                    j += 2 if (takes_value and j + 1 < len(seg)
+                               and not seg[j + 1].startswith("-")) else 1
                 for h in here:
                     self.code(h, seg_bases, run_as)
             if name in SHELLS:

@@ -28,8 +28,9 @@ dispatch, and the Read, Edit and Notification guards. The Bash rules are in bash
 shell scanner they use in shell_scan.py.
 
 Claude Code lets a PreToolUse call through when its hook crashes, exits with a code other than 0
-or 2, prints bad JSON or times out. So for Bash, Read and Edit (CH-40) the guard answers "ask"
-whenever it cannot check: hook input it cannot read, a crash anywhere, or running out of one
+or 2, prints bad JSON or times out (before Claude Code 2.1.295; from 2.1.295 the plugin's hooks
+set onFailure: block, so such a call is blocked). So for Bash, Read and Edit (CH-40) the guard
+answers "ask" whenever it cannot check: hook input it cannot read, a crash anywhere, or running out of one
 overall deadline (bash_rules.GUARD_SECONDS, well under the 10 s hook timeout) that every pass
 shares. A step that would wait past the deadline is cut short and the call asks; a watchdog
 answers "ask" for anything that hangs without a timeout of its own (a FIFO in place of a file, a
@@ -57,7 +58,9 @@ import threading  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I omits it
 # A module that cannot be imported (missing file, syntax error, bad install) must not end in exit 1,
-# which Claude Code treats as allow: main() answers "ask" for Bash, Read and Edit instead.
+# which Claude Code treats as allow (before Claude Code 2.1.295; from 2.1.295 the plugin's hooks
+# set onFailure: block, so such a call is blocked): main() answers "ask" for Bash, Read and Edit
+# instead.
 IMPORT_ERROR = None
 try:
     import harness_config  # noqa: E402
@@ -96,6 +99,7 @@ MODE = ""
 DATA = {}
 CFG = None  # None until the config is loaded
 UNUSABLE_CONFIG = []  # errors of harness.json files that could not be used at all (CH-44)
+BAD_CWD = None  # what is wrong with the hook input's cwd (CH-45, cwd_problem)
 INPUT_FIELDS = {"bash": "command", "read": "file_path", "edit": "file_path"}  # per guarded mode
 
 
@@ -146,6 +150,20 @@ def input_problem(data, mode):
     if field in tool_input and not isinstance(tool_input[field], str):
         return (f"hook input: tool_input.{field} is {json_kind(tool_input[field])}, "
                 "not a string")
+    # CH-45: an `edits` that is not a list hid a Write's content from the weakening check.
+    if mode == "edit" and "edits" in tool_input and not isinstance(tool_input["edits"], list):
+        return f"hook input: tool_input.edits is {json_kind(tool_input['edits'])}, not an array"
+    return None
+
+
+def cwd_problem(data):
+    """CH-45: a truthy cwd that is not a string, or None. run() still runs the rules with it, so
+    a block that comes before the crash it causes (a device reset) stays a block, as on the base;
+    the crash, or a call the rules let through, then asks with this text instead of "hook
+    crashed". A falsy one (null, 0, false, [], {}) counts as missing, as before."""
+    cwd = data.get("cwd")
+    if cwd and not isinstance(cwd, str):
+        return f"hook input: cwd is {json_kind(cwd)}, not a string"
     return None
 
 
@@ -289,6 +307,8 @@ def ask(reason):
     if UNUSABLE_CONFIG and unusable_config_text() not in reason and not all(
             e in CONFIG_WARNING for e in UNUSABLE_CONFIG):
         suffix += " [dev-harness] " + unusable_config_text()  # also once the warning was shown
+    if BAD_CWD and BAD_CWD not in reason:  # another rule asks first: still name the bad cwd
+        suffix += f" [dev-harness] {BAD_CWD}; this call was not checked in full."
     emit("ask", f"[dev-harness] {reason}{suffix}")
     sys.exit(0)
 
@@ -374,14 +394,18 @@ def replaced_text(absolute, path):
 
 
 def edit_texts(tool_input, absolute, path):
-    """(before, after) text of the change, as far as the hook input shows it."""
-    if "edits" in tool_input:  # MultiEdit
-        edits = tool_input.get("edits") or []
-        return ("\n".join(e.get("old_string", "") for e in edits),
-                "\n".join(e.get("new_string", "") for e in edits))
+    """(before, after) text pairs of the change, as far as the hook input shows it. Each form
+    the input carries is a pair of its own (CH-45: `edits` no longer hides `content`)."""
+    pairs = []
+    if "edits" in tool_input:  # MultiEdit; input_problem asks when it is not a list
+        edits = tool_input["edits"]
+        pairs.append(("\n".join(e.get("old_string", "") for e in edits),
+                      "\n".join(e.get("new_string", "") for e in edits)))
     if "content" in tool_input:  # Write replaces the whole file
-        return replaced_text(absolute, path), tool_input.get("content", "")
-    return tool_input.get("old_string", ""), tool_input.get("new_string", "")
+        pairs.append((replaced_text(absolute, path), tool_input.get("content", "")))
+    if not pairs or "old_string" in tool_input or "new_string" in tool_input:
+        pairs.append((tool_input.get("old_string", ""), tool_input.get("new_string", "")))
+    return pairs
 
 
 def added_weakening(before, after, extra=()):
@@ -407,8 +431,10 @@ def guard_edit(data, cfg):
     if cfg.get("checkWeakening", True) is False:
         return
     absolute = os.path.join(data.get("cwd") or os.getcwd(), os.path.expanduser(path))
-    added = added_weakening(*edit_texts(tool_input, absolute, path),
-                            cfg.get("weakeningMarkers", []))
+    added = []
+    for before, after in edit_texts(tool_input, absolute, path):
+        added += [m for m in added_weakening(before, after, cfg.get("weakeningMarkers", []))
+                  if m not in added]
     if added:
         ask(f"This edit to {path} adds a test skip, audit exclusion, or lint suppression "
             f"({', '.join(added[:3])}). Fix the code instead, or get the owner's OK and give a "
@@ -484,8 +510,9 @@ LAST_RESORT_SAY = ('{"systemMessage": "[dev-harness] hook crashed and its crash 
 
 def crashed(what):
     """The guard failed before it answered: ask for Bash, Read and Edit (Claude Code would let a
-    crashed hook's call through), a warning only for Notification. An answer already printed
-    stands (a second JSON object would spoil the first)."""
+    crashed hook's call through before Claude Code 2.1.295; from 2.1.295 the plugin's hooks set
+    onFailure: block, so such a call is blocked), a warning only for Notification. An answer
+    already printed stands (a second JSON object would spoil the first)."""
     if ANSWERED:
         return
     guarded = mode_arg() in GUARDED
@@ -551,9 +578,11 @@ def set_case_folding(cwd):
     """Fold letter case when the project folder's file system ignores it (one probe per call,
     CH-44) or, as before, on macOS. Never weaker than the base rule (sys.platform == "darwin"):
     the probe only adds folding, on a case-insensitive file system elsewhere. A case-sensitive
-    volume on macOS still folds, since a path may lie on another, case-insensitive volume."""
-    found = bash_rules.folds_case(cwd or os.getcwd())  # the folder matches() resolves against
-    shell_check.CASE_INSENSITIVE = found is True or sys.platform == "darwin"
+    volume on macOS still folds, since a path may lie on another, case-insensitive volume. On
+    macOS the probe is skipped (CH-45): its answer would not change anything, and a slow folder
+    cannot delay the Read block of a built-in credential path."""
+    shell_check.CASE_INSENSITIVE = (  # the probe: the folder matches() resolves against
+        sys.platform == "darwin" or bash_rules.folds_case(cwd or os.getcwd()) is True)
 
 
 def main(start=None):
@@ -577,10 +606,11 @@ def main(start=None):
 
 
 def run(start):
-    global MODE, DATA, CFG, UNUSABLE_CONFIG
+    global MODE, DATA, CFG, UNUSABLE_CONFIG, BAD_CWD
     MODE = sys.argv[1] if len(sys.argv) > 1 else ""
     mode = MODE
     UNUSABLE_CONFIG = []
+    BAD_CWD = None
     if mode in GUARDED:
         bash_rules.DEADLINE = start + bash_rules.GUARD_SECONDS
         start_watchdog(start)
@@ -590,16 +620,27 @@ def run(start):
         if mode in GUARDED:
             ask(f"{problem}; this call was not checked. Approve it manually.")
         add_warning(f"[dev-harness] {problem}; this call was not checked.")
+    bad_cwd = None
     if mode in GUARDED:
         problem = input_problem(data, mode)
         if problem:
             ask(f"{problem}; this call was not checked. Approve it manually.")
-        set_case_folding(data.get("cwd"))
-    if mode == "read":
-        guard_read_builtin(data)  # before the config: loading it cannot turn this block into an ask
-    CFG = cfg = load_config(data.get("cwd"), data.get("session_id", ""))
-    {"bash": guard_bash, "read": guard_read, "edit": guard_edit, "notify": notify}.get(
-        mode, lambda d, c: None)(data, cfg)
+        BAD_CWD = bad_cwd = cwd_problem(data)
+    try:
+        if mode in GUARDED:
+            set_case_folding(data.get("cwd"))
+        if mode == "read":  # before the config: loading it cannot turn this block into an ask
+            # every built-in pattern is `**/<name>`, so a bad cwd cannot change its answer
+            guard_read_builtin(dict(data, cwd=None) if bad_cwd else data)
+        CFG = cfg = load_config(data.get("cwd"), data.get("session_id", ""))
+        {"bash": guard_bash, "read": guard_read, "edit": guard_edit, "notify": notify}.get(
+            mode, lambda d, c: None)(data, cfg)
+    except Exception:
+        if not bad_cwd:
+            raise
+        ask(f"{bad_cwd}; this call was not checked. Approve it manually.")
+    if bad_cwd:  # after the rules, so a block stays a block (CH-45)
+        ask(f"{bad_cwd}; this call was not checked. Approve it manually.")
     if mode in GUARDED and bash_rules.out_of_time():  # a check cut short may have let it pass
         ask(f"The guard ran out of time: its checks did not finish within "
             f"{bash_rules.GUARD_SECONDS:g} s (a slow git, disk or network folder, or a very "

@@ -1328,3 +1328,120 @@ tem('rm -f *')
 EOF
 === all=ask
 node -e "require('rimraf').sync('*')"
+=== all=ask
+php -r 'unlink(".eslintrc.json");'
+=== all=ask
+lua -e 'os.remove(".flake8")'
+=== all=ask
+awk 'BEGIN{system("rm .claude/harness.json")}'
+=== all=ask
+gawk -e 'BEGIN{system("rm .flake8")}' notes.txt
+=== all=ask
+awk -F: -v x=1 'BEGIN{system("rm .flake8")}'
+=== all=ask
+"python3" - <<'EOF'
+open('.claude/settings.json', 'w').write('{}')
+EOF
+=== all=ask
+python3 -W ignore -c "open('.flake8', 'w')"
+=== all=ask
+node -r ./x.js -e "require('fs').unlinkSync('.eslintrc.json')"
+=== all=ask
+python3 -E -c "open('.flake8', 'w')"
+=== none=ask ask=ask deny=block allow=allow
+php -r 'proc_open(["git", "push"], [], $p);'
+=== none=ask ask=ask deny=block allow=allow
+lua -e 'os.execute(table.concat({"git", "push"}, " "))'
+=== none=ask ask=ask deny=block allow=allow
+awk 'BEGIN{printf "%s %s\n", "git", "push" | "sh"}'
+=== none=ask ask=ask deny=block allow=allow
+"python3" - <<'EOF'
+import subprocess
+subprocess.run(["git", "push"])
+EOF
+=== none=ask ask=ask deny=block allow=allow
+python3 -W ignore -c 'import subprocess; subprocess.run(["git", "push"])'
+=== all=allow
+awk '{print $1}' notes.txt
+=== all=allow
+awk -F: '{print $1}' /etc/passwd
+=== all=allow
+ps aux | awk 'NR==1'
+=== all=allow
+awk '{print $1 * 2}' notes.txt
+=== all=allow
+awk -f report.awk .flake8
+=== all=allow
+php -r 'echo 1;'
+=== all=allow
+lua -e 'print(1)'
+=== all=ask
+ls -l | awk '{print $5 * 2}'
+=== all=ask
+awk 'BEGIN{print "rm -f *" | "sh"}'
+=== all=ask
+php -r 'echo 2 * 3;'
+=== all=ask
+perl -e - -e 'unlink ".flake8"'
+=== all=ask
+perl -E - -E 'unlink ".flake8"'
+=== all=ask
+ruby -e - -e 'File.delete(".flake8")'
+=== all=ask
+python3 -c -m -c 'open(".flake8","w")'
+=== all=ask
+node -e - -e 'require("fs").unlinkSync(".eslintrc.json")'
+=== none=ask ask=ask deny=block allow=allow
+perl -e - -e 'system("git","push")'
+=== none=ask ask=ask deny=block allow=allow
+ruby -e - -e 'system("git","push")'
+=== all=ask
+awk -ex 'BEGIN{system("rm .flake8")}'
+=== all=ask
+awk --source=x 'BEGIN{system("rm .flake8")}'
+=== all=ask
+awk -Ex.awk 'BEGIN{system("rm .flake8")}'
+=== all=ask
+awk --exec=x 'BEGIN{system("rm .flake8")}'
+=== all=ask
+awk -v 'x=*' 'BEGIN{print "rm -f " x | "sh"}'
+=== all=ask
+awk -v x='*' 'BEGIN{print "rm -f " x | "sh"}'
+=== all=ask
+gawk -e 'BEGIN{x="*"}' -e 'BEGIN{print "rm -f " x | "sh"}'
+=== all=allow
+awk '$1 > 0 || $2 * 2' notes.txt
+=== all=ask
+python3 -IW ignore -c 'open(".flake8","w")'
+=== all=ask
+python3 -bX dev -c 'open(".flake8","w")'
+=== all=ask
+ruby -wr json -e 'File.delete(".flake8")'
+=== all=ask
+php -nd x=1 -r 'unlink(".flake8");'
+=== all=ask
+python3 -Ic'open(".flake8","w")'
+=== all=ask
+node --eval='require("fs").unlinkSync(".eslintrc.json")'
+=== all=ask
+node --print='require("fs").unlinkSync(".eslintrc.json")'
+=== all=ask
+php --run 'unlink(".flake8");'
+=== all=ask
+php --run='unlink(".flake8");'
+=== all=ask
+awk -e -- 'BEGIN{system("rm .flake8")}'
+=== all=ask
+awk -e -x 'BEGIN{system("rm .flake8")}'
+=== all=ask
+awk -e -v x=1 'BEGIN{system("rm .flake8")}'
+=== all=ask
+awk -E -- 'BEGIN{system("rm .flake8")}'
+=== all=ask
+awk --source -- 'BEGIN{system("rm .flake8")}'
+=== all=ask
+awk --exec -- 'BEGIN{system("rm .flake8")}'
+=== none=ask ask=ask deny=block allow=allow
+awk -e -- 'BEGIN{printf "%s %s\n", "git", "push" | "sh"}'
+=== all=ask
+gawk 'BEGIN{f = "sys" "tem"; @f("rm -f *")}'

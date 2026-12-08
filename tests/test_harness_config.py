@@ -471,8 +471,12 @@ class GuardIntegrationTests(LoaderTestCase):
         self.assertEqual(proc.stderr.count("pushPolicy"), 1)
 
     def test_crash_in_a_guard_is_reported_and_exits_zero(self):
-        payload = json.dumps({"tool_input": {"command": "cat x"}, "cwd": 5})
-        proc = subprocess.run([sys.executable, "-I", GUARD, "bash"], input=payload,
+        # CH-45: "cwd": 5 no longer crashes (it asks as bad hook input); an `edits` entry that is
+        # not an object still does, after the config (with a problem) has loaded.
+        self.write(json.dumps({"pushPolicy": "bogus"}))
+        payload = json.dumps({"tool_input": {"file_path": "t.py", "edits": ["bad"]},
+                              "cwd": self.cwd})
+        proc = subprocess.run([sys.executable, "-I", GUARD, "edit"], input=payload,
                               capture_output=True, text=True, timeout=20)
         self.assertEqual(proc.returncode, 0)
         out = self.stdout_json(proc)

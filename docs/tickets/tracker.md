@@ -50,7 +50,7 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-42](CH-42.md) | A lighter review path where it adds little | standard | Done        | 6cbe70e | Audit 2026-12-07 |
 | [CH-43](CH-43.md) | A benchmark kit: plain Claude Code vs dev-harness | standard | Done        | e39f72e | Audit 2026-12-07; kit + 1 pilot approved |
 | [CH-44](CH-44.md) | The guard's last unchecked cases ask, and a hook that cannot run blocks | high-risk | Done        | ed28584 | Owner go-ahead 2026-12-08 |
-| [CH-45](CH-45.md) | Interpreter code the guard cannot see today | high-risk | Planned |  | Owner go-ahead 2026-12-08 |
+| [CH-45](CH-45.md) | Interpreter code the guard cannot see today | high-risk | In review   |  | Owner go-ahead 2026-12-08 |
 | [CH-46](CH-46.md) | Fewer false prompts from the credential and weakening checks | high-risk | Planned |  | Owner go-ahead 2026-12-08 |
 | [CH-47](CH-47.md) | Board git hooks survive a repo move and new hooks | high-risk | Done        | 7f27ebf | Owner go-ahead 2026-12-08 |
 | [CH-48](CH-48.md) | Small cleanups left by CH-38 to CH-43 | self-review | Done        | 77addb6 | Owner go-ahead 2026-12-08 |

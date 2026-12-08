@@ -1,7 +1,8 @@
 """CH-40: the guard asks when it cannot check. Bad hook input, a crash anywhere, and running out
 of the one overall deadline answer "ask" for Bash, Read and Edit (Claude Code would let the call
-through); the Notification hook only warns. Read/Edit paths and the Bash credential pass fold
-letter case on a case-insensitive file system.
+through before Claude Code 2.1.295; from 2.1.295 the plugin's hooks set onFailure: block, so such
+a call is blocked); the Notification hook only warns. Read/Edit paths and the Bash credential pass
+fold letter case on a case-insensitive file system.
 Run: python3 -m unittest tests.test_fail_closed"""
 import contextlib
 import io
@@ -129,14 +130,12 @@ class CrashTests(TempProject):
 
     def test_a_crash_in_each_guarded_mode_asks(self):
         cases = [
-            ("bash", {"tool_input": {"command": "cat README.md"}, "cwd": 5}),
-            ("read", {"tool_input": {"file_path": "README.md"}, "cwd": 5}),
             ("edit", {"tool_input": {"file_path": "t.py", "edits": ["bad"]}, "cwd": self.cwd}),
-            ("edit", {"tool_input": {"file_path": "t.py", "old_string": "a",
-                                     "new_string": "b"}, "cwd": 5}),
             # CH-44: a tool_input that is not an object ("ls") or a file_path that is not a
             # string (7) no longer reaches a crash: it asks as bad hook input
-            # (test_unchecked_cases.ToolInputShapeTests).
+            # (test_unchecked_cases.ToolInputShapeTests). CH-45: so does a cwd that is not a
+            # string (5), which crashed every mode (test_interpreter_code.HookInputTests).
+            # InjectedCrashTests below crash each mode in process.
         ]
         for mode, payload in cases:
             with self.subTest(mode=mode, payload=payload):
@@ -269,7 +268,9 @@ class SlowGitTests(TempProject):
 
     def test_slow_git_under_allow_asks_within_the_deadline(self):
         # Base: allow after about 10.4 s (push policy 2 git calls, 4 worktree counts, the
-        # commit's 2 git calls), past the 10 s hook timeout, which Claude Code treats as allow.
+        # commit's 2 git calls), past the 10 s hook timeout, which Claude Code treats as allow
+        # (before Claude Code 2.1.295; from 2.1.295 the plugin's hooks set onFailure: block, so
+        # such a call is blocked).
         cmd = ("git push origin HEAD && git -C d1 stash && git -C d2 stash && git -C d3 stash "
                "&& git -C d4 stash && git commit -m x")
         env = dict(self.env, PATH=self.bin + os.pathsep + os.environ.get("PATH", ""))

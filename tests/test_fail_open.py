@@ -240,10 +240,30 @@ class DuplicateKeyTests(TempCase):
 
 
 class CrashTests(TempCase):
-    """cwd=5 makes the guard crash after it has read the input."""
+    """The guard crashes after it has read the input: a copy of the scripts whose matches()
+    raises. (Until CH-45 "cwd": 5 did that; it now asks as bad hook input, see
+    test_cwd_that_is_not_a_string_asks.)"""
 
     def crash(self, mode, tool_input):
-        return run_guard(mode, {"tool_input": tool_input, "cwd": 5}, env={"TMPDIR": self.markers})
+        scripts = os.path.join(self.tmp, "scripts")
+        if not os.path.isdir(scripts):
+            shutil.copytree(SCRIPTS, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+            with open(os.path.join(scripts, "bash_rules.py"), "a") as f:
+                f.write("\n\ndef matches(*args, **kwargs):\n    raise TypeError('injected')\n")
+        return run_guard(mode, {"tool_input": tool_input, "cwd": self.cwd},
+                         script=os.path.join(scripts, "guard.py"), env={"TMPDIR": self.markers})
+
+    def test_cwd_that_is_not_a_string_asks(self):
+        for mode, tool_input in (("read", {"file_path": "README.md"}),
+                                 ("bash", {"command": "cat README.md"})):
+            with self.subTest(mode=mode):
+                proc = run_guard(mode, {"tool_input": tool_input, "cwd": 5},
+                                 env={"TMPDIR": self.markers})
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(decision(proc), "ask")
+                reason = json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+                self.assertIn("hook input: cwd is a number, not a string", reason)
+                self.assertIn("Approve it manually", reason)
 
     def test_credential_like_calls_ask(self):
         for mode, tool_input in (("read", {"file_path": "keys/AuthKey.p8"}),

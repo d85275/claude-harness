@@ -518,7 +518,9 @@ class CaseProbeTests(TempProject):
         self.assertEqual(got, "ask")
 
     def test_the_probe_runs_once_per_call(self):
-        with mock.patch.object(bash_rules, "folds_case", return_value=True) as probe:
+        # Off macOS: there the probe is skipped (CH-45, test_interpreter_code).
+        with mock.patch.object(bash_rules, "folds_case", return_value=True) as probe, \
+                mock.patch.object(g.sys, "platform", "linux"):
             self.main("bash", {"tool_input": {"command": "cat a b c d e .ENV"}, "cwd": self.cwd})
         self.assertEqual(probe.call_count, 1)
         probe.assert_called_with(self.cwd)
