@@ -47,5 +47,5 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-39](CH-39.md) | One owner for the ticket worktree | standard | Done        | 1288c3d | Audit 2026-12-07 |
 | [CH-40](CH-40.md) | The guard asks when it cannot check | high-risk | Done        | 93c9de7 | Audit 2026-12-07 |
 | [CH-41](CH-41.md) | A bare `*` in interpreter code is not a file glob | high-risk | Done        | 39de51f | Audit 2026-12-07; owner approved narrowing |
-| [CH-42](CH-42.md) | A lighter review path where it adds little | standard | Planned |  | Audit 2026-12-07 |
+| [CH-42](CH-42.md) | A lighter review path where it adds little | standard | In review   |  | Audit 2026-12-07 |
 | [CH-43](CH-43.md) | A benchmark kit: plain Claude Code vs dev-harness | standard | Planned |  | Audit 2026-12-07; kit + 1 pilot approved |

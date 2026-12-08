@@ -22,7 +22,7 @@ Plan: **$ARGUMENTS**
    - **Files allowed** - paths or areas the implementer may touch.
    - **Done when** - testable acceptance criteria.
    - **Verify** - exact commands and the evidence each must produce.
-   - **Risk** - `ordinary` or `high-risk` (using the project's categories) -> which reviewer, and which implementer (`high-risk` -> `implementer-advanced`). Mark `high-risk` when unsure, with a one-line reason.
+   - **Risk** - `self-review`, `standard` or `high-risk` (using the project's categories) -> which reviewer, and which implementer (`high-risk` -> `implementer-advanced`). `self-review` fits only a small, low-risk change with no high-risk category; the coordinator reviews it, and `/review` moves it up if the diff is not that light. Mark `high-risk` when unsure, with a one-line reason.
    - **Depends on** - other tasks.
    - **Stop and ask if** - conditions that need the owner (new approvals, ambiguous requirements, production actions).
    - **Unknowns** - things you could not determine; keep them unknown, do not guess. Each points to its `UNVERIFIED` findings entry (`<findings path>#f4`).

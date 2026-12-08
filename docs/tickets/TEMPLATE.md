@@ -26,7 +26,7 @@ Paths the implementer may touch. Anything else is a follow-up, not part of this 
 
 ## Review level
 
-`high-risk` (implementer-advanced + high-risk-reviewer), `standard` (implementer + reviewer), or `self-review` (trivial, docs- or test-only). Add `+ silent-failure-hunter` for error-handling or recovery work. When unsure, choose `high-risk` and say why in one line.
+`high-risk` (implementer-advanced + high-risk-reviewer), `standard` (implementer + reviewer), or `self-review` (small, low-risk, no high-risk category; the coordinator may implement and reviews it, and `/review` moves it up if the diff is not that light). Add `+ SF` (silent-failure-hunter) for error-handling or recovery work. When unsure, choose `high-risk` and say why in one line.
 
 ## Findings
 

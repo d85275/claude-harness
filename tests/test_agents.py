@@ -284,5 +284,68 @@ class PlanReviewTextTest(unittest.TestCase):
         self.assertIn("do not try another way to write it", text)
 
 
+class LightReviewTextTest(unittest.TestCase):
+    """CH-42: minor notes do not start a fix loop; self-review is a coordinator review with a
+    guardrail; the review levels are named standard, self-review and high-risk."""
+
+    def read(self, rel):
+        with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+            return f.read()
+
+    def test_review_minor_notes_rule(self):
+        t = self.read("commands/review.md")
+        self.assertIn("**Minor notes** never start a fix loop.", t)
+        for phrase in ("cannot change behaviour", "a comment or docstring (not code)",
+                       "Never code in an executable file", "`commands/` or `agents/` prompt file",
+                       "anything on a `high-risk` ticket",
+                       "Amend the ticket's single commit in the worktree",
+                       "other Minor goes to the ticket's Follow-ups",
+                       "becomes Important, with a reason"):
+            self.assertIn(phrase, t.replace("\n", " "))
+        self.assertIn("Never edit the ticket's Findings or Evidence in this step", t)
+        self.assertIn("still touches no 2a trigger", t)
+
+    def test_review_self_review_substep(self):
+        t = self.read("commands/review.md")
+        self.assertIn("`self-review` ticket", t)
+        for phrase in ("git diff <base>..HEAD", "high-risk list",
+                       "-> set the Review level to `high-risk`", "A removed or skipped test",
+                       "a weakened assertion", "`noqa`", "-> set it to `standard`",
+                       "review it yourself", "fix it in the same commit",
+                       "move the ticket to `standard` and run the reviewer",
+                       "in the ticket's Evidence"):
+            self.assertIn(phrase, t)
+        # the check comes before the reviewer pick
+        self.assertLess(t.index("`self-review` ticket"), t.index("Pick reviewers"))
+
+    def test_close_ticket_matches_review(self):
+        t = self.read("commands/close-ticket.md")
+        self.assertIn("for a `self-review` ticket, a coordinator review (see /review)", t)
+        self.assertNotIn("when the project allows it", t)
+        self.assertIn("already in the ticket's commit", t)
+        self.assertNotIn("Do not edit Findings, Evidence or Follow-ups for the owner", t)
+
+    def test_self_review_triggers_live_only_in_review(self):
+        for rel in ("commands/plan.md", "commands/start-ticket.md", "templates/ticket-template.md",
+                    "docs/tickets/TEMPLATE.md", "docs/agents.md"):
+            with self.subTest(rel=rel):
+                t = self.read(rel)
+                self.assertIn("`/review` moves it up if the diff is not that light", t)
+                self.assertNotIn("removed test", t)
+                self.assertNotIn("test-threshold", t)
+        self.assertIn("`self-review` ticket may instead be done by you in the worktree",
+                      self.read("commands/start-ticket.md"))
+        self.assertIn("`+ SF` (silent-failure-hunter)", self.read("templates/ticket-template.md"))
+        self.assertIn("`self-review`, `standard` or `high-risk`", self.read("commands/plan.md"))
+
+    def test_no_ordinary_review_level(self):
+        for folder in ("commands", "agents", "templates"):
+            for p in sorted(glob.glob(os.path.join(ROOT, folder, "*.md"))):
+                rel = os.path.relpath(p, ROOT)
+                with self.subTest(file=rel):
+                    self.assertNotIn("rdinary", self.read(rel))
+        self.assertNotIn("rdinary", self.read("docs/agents.md"))
+
+
 if __name__ == "__main__":
     unittest.main()

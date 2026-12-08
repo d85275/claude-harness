@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Independent, read-only review of a finished diff for ordinary (not high-risk) tickets. Checks the diff and its evidence against the ticket's acceptance criteria. Pass the worktree or commit range, the ticket/spec reference, and where the evidence lives. For auth, payments, deletion, security, shared-contract, or release changes use high-risk-reviewer instead.
+description: Independent, read-only review of a finished diff for `standard` (not high-risk) tickets. Checks the diff and its evidence against the ticket's acceptance criteria. Pass the worktree or commit range, the ticket/spec reference, and where the evidence lives. For auth, payments, deletion, security, shared-contract, or release changes use high-risk-reviewer instead.
 model: sonnet
 effort: high
 maxTurns: 80

@@ -15,7 +15,7 @@ Run the state and board steps below only when `dev-harness-board status` exits 0
 
 - Worktree and branch exist; `git -C <worktree> status --short` is empty, or its only changes are `set-state` edits (the Fixing from a review round): then run `dev-harness-board set-state <ID> "In review" --root <worktree>`, which restores the committed bytes of the tracker row and Status line, and check the status is empty; the branch has exactly one commit over its base.
 - Evidence is recorded in the project's evidence/handoff docs with real commands and results.
-- If the diff is high-risk, a `high-risk-reviewer` verdict of `ACCEPT` / `ACCEPT WITH MINOR NOTES` exists for the final commit with Critical/Important findings resolved; otherwise a `reviewer` verdict, or a coordinator self-review when the project allows it for that ticket type.
+- If the diff is high-risk, a `high-risk-reviewer` verdict of `ACCEPT` / `ACCEPT WITH MINOR NOTES` exists for the final commit with Critical/Important findings resolved; otherwise a `reviewer` verdict, or, for a `self-review` ticket, a coordinator review (see /review).
 - `git -C <worktree> diff --check <base>..HEAD` is clean.
 - The main checkout is clean (`git status --short`, ignoring `.worktrees/`).
 
@@ -29,7 +29,7 @@ Run the smallest check that proves the ticket on the integration branch (the pro
 
 ## 4. Ticket state - docs close commit on the integration branch
 
-1. `dev-harness-board set-state <ID> Done --commit <sha on the integration branch>` (the cherry-picked SHA, `git rev-parse --short HEAD`). It edits the tracker row and the ticket's Status line. Do not edit Findings, Evidence or Follow-ups for the owner; if the ticket file lacks them, report it.
+1. `dev-harness-board set-state <ID> Done --commit <sha on the integration branch>` (the cherry-picked SHA, `git rev-parse --short HEAD`). It edits the tracker row and the ticket's Status line. Findings, Evidence and Follow-ups are already in the ticket's commit (written by the implementer, or by `/review` for a coordinator-applied minor or a `self-review`); do not edit them here, and if the ticket file lacks them, report it.
 2. If `tickets.twinPlatforms` is set: `dev-harness-board twin <ID>` and report whether the twin is open. Never close it.
 3. If `tickets.archive` is on: `dev-harness-board archive <ID>` (only for a Done ticket; moves the row to the archive tracker and the file into `archiveDirs[0]`, fixes links to it).
 4. `dev-harness-board`, then `dev-harness-board --check`. Any output from `--check` stops the close: report it, fix nothing silently.

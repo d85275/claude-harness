@@ -5,9 +5,9 @@ The plugin's agents, the model each one runs on, and how work is routed to them.
 | Role | Model / effort | Used for |
 |---|---|---|
 | Coordinator (your main session) | Your choice; Opus recommended | Planning, routing, review decisions, docs upkeep |
-| `implementer` | Sonnet / medium | Ordinary tickets |
+| `implementer` | Sonnet / medium | `standard` tickets |
 | `implementer-advanced` | Opus / high | Tickets marked high-risk |
-| `reviewer` | Sonnet / high | Ordinary tickets |
+| `reviewer` | Sonnet / high | `standard` tickets |
 | `plan-reviewer` | Opus / high | A drafted plan with more than one task, before tickets are written |
 | `silent-failure-hunter` | Sonnet / high | Error handling, offline, sync and recovery changes |
 | `high-risk-reviewer` | Opus / high; Fable if you set `highRiskReviewerModel` to `"fable"` | Identity, payments, deletion, security, shared contracts, releases |
@@ -34,5 +34,7 @@ The plugin cannot set your main session's model. Opus is recommended for the coo
 ## Routing and the upgrade rule
 
 `/start-ticket` picks the implementer from the ticket's review level. `/review` picks reviewers from the diff, not from the implementer's report. An implementer that finds its change riskier than planned says so in its report. The coordinator then marks the ticket `high-risk`, so review goes to `high-risk-reviewer`. Whether to redo the work with `implementer-advanced` is the owner's call. `/plan` marks a ticket `high-risk` when it is unsure, with a one-line reason.
+
+A `self-review` ticket (small, low-risk, no high-risk category) may be implemented by the coordinator, and `/review` reviews it itself instead of launching a reviewer. `/review` moves it up if the diff is not that light. Minor reviewer notes do not start a fix loop; `/review` says which the coordinator may fix itself, and the rest go to Follow-ups.
 
 Findings go back to the same implementer, which amends its one commit. After three rounds of "changes required" the coordinator stops and asks the owner.
