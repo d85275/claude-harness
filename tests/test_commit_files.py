@@ -336,13 +336,18 @@ class CommitFilesTests(unittest.TestCase):
             self.assertEqual(decision, "allow")
             self.assertIn("tickets.boardPath is empty", self.notices(out))
 
-    def test_more_than_four_folders_checks_four_and_notes_the_rest(self):
-        dirty = self.repo("cap0", ["dist/a.js"])
-        others = [self.repo(f"cap{i}") for i in range(1, 5)]
-        cmd = "; ".join(f"git -C {x} commit -m x" for x in [dirty] + others)
-        decision, out = self.run_guard(cmd, self.root)
-        self.assertEqual(decision, "ask")
-        self.assertIn("1 folders not checked", self.notices(out))
+    def test_more_than_four_folders_ask(self):
+        # CH-44: was "checks four and notes the rest" (allowed with a notice when the first four
+        # were clean); a commit in more than 4 folders now asks without running git.
+        for first in (self.repo("cap0", ["dist/a.js"]), self.repo("clean0")):
+            with self.subTest(first=os.path.basename(first)):
+                others = [self.repo(f"{os.path.basename(first)}-{i}") for i in range(1, 5)]
+                cmd = "; ".join(f"git -C {x} commit -m x" for x in [first] + others)
+                decision, out = self.run_guard(cmd, self.root)
+                self.assertEqual(decision, "ask")
+                reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+                self.assertIn("git commit in 5 folders", reason)
+                self.assertNotIn("folders not checked", self.notices(out))
 
 
 if __name__ == "__main__":

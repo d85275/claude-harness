@@ -160,8 +160,9 @@ def unglue(token):
 
 def matches(path, globs, cwd, roots=()):
     """Does a path hit one of the globs (also used by the Read and Edit guards)? On a file system
-    that ignores letter case (shell_check.CASE_INSENSITIVE, as the config-write matcher uses) a
-    path also hits in any letter case (CH-40: `.ENV` is `.env` there). The .example/.sample/
+    that ignores letter case (shell_check.CASE_INSENSITIVE, as the config-write matcher uses; on
+    macOS, or when guard.py's folds_case probe says so) a path also hits in any letter case (CH-40: `.ENV` is `.env`
+    there). The .example/.sample/
     .template exemption stays case-sensitive, so folding never lets more through."""
     if not path or os.path.basename(path).endswith((".example", ".sample", ".template")):
         return False
@@ -182,6 +183,45 @@ def matches(path, globs, cwd, roots=()):
                              or fnmatch.fnmatch(c.lower(), "*/" + v.lower())):
                     return True
     return False
+
+
+PROBE_ENTRIES = 200  # folder entries folds_case looks at for a name with a letter in it
+
+
+def _swapped(name):
+    """The name with every ASCII letter in the other case (other characters kept)."""
+    return "".join(c.swapcase() if c.isascii() and c.isalpha() else c for c in name)
+
+
+def folds_case(folder):
+    """Does the file system of folder ignore letter case (CH-44)? True or False when a probe can
+    tell, None when it cannot. The probe writes nothing: it takes an entry of folder whose name
+    has an ASCII letter (else folder's own name, looked up in its parent), swaps the case of its
+    letters, and asks whether the swapped name is the same file (same device and inode). guard.py
+    probes once per call and folds when this says True or on macOS (never weaker than before)."""
+    try:
+        folder = os.path.abspath(folder)
+        name = None
+        with os.scandir(folder) as it:
+            for i, entry in enumerate(it):
+                if i >= PROBE_ENTRIES:
+                    break
+                if _swapped(entry.name) != entry.name:
+                    name = entry.name
+                    break
+        if name is None:  # nothing in it to swap: look up the folder's own name in its parent
+            folder, name = os.path.split(folder)
+            if not name or _swapped(name) == name:
+                return None
+        original = os.lstat(os.path.join(folder, name))
+        try:
+            other = os.lstat(os.path.join(folder, _swapped(name)))
+        except FileNotFoundError:
+            os.lstat(os.path.join(folder, name))  # still there: the swapped name is not it
+            return False
+        return (other.st_dev, other.st_ino) == (original.st_dev, original.st_ino)
+    except Exception:
+        return None
 
 
 def preset_active(name, cfg, roots, cwd=None):
@@ -1041,8 +1081,8 @@ def commit_ask(folders, cfg, cmd, roots=()):
     only added a notice). Hits found before a failure are listed, the failure is a notice then.
     Notices only, as before: a git error in a folder with no repository at all (no_repository:
     the commit fails there too), the forms that cannot be checked at all (a commit after `cd`,
-    --git-dir, --work-tree, GIT_DIR; see commit_folders), an empty boardPath and the folders past
-    COMMIT_FOLDER_LIMIT."""
+    --git-dir, --work-tree, GIT_DIR; see commit_folders) and an empty boardPath. Commits in more
+    than COMMIT_FOLDER_LIMIT folders ask without running git (CH-44; before, a notice)."""
     tickets = cfg.get("tickets")
     board = tickets.get("boardPath") if isinstance(tickets, dict) else None
     if not isinstance(board, str):
@@ -1051,12 +1091,13 @@ def commit_ask(folders, cfg, cmd, roots=()):
     if board in ("", "."):
         _notice("tickets.boardPath is empty or \".\", so the board output is not checked")
         board = ""
+    if len(folders) > COMMIT_FOLDER_LIMIT:  # CH-44: was a notice for the folders not checked
+        return ("ask", f"git commit in {len(folders)} folders: the guard checks staged files in "
+                f"no more than {COMMIT_FOLDER_LIMIT}, so this command was not checked in full "
+                f"(more than {COMMIT_FOLDER_LIMIT} folders); approve manually. "
+                f"Command: {cmd[:200]}")
     deadline = time.monotonic() + COMMIT_GIT_SECONDS
     found = []
-    if len(folders) > COMMIT_FOLDER_LIMIT:
-        _notice(f"{len(folders) - COMMIT_FOLDER_LIMIT} folders not checked (more than "
-                f"{COMMIT_FOLDER_LIMIT} commits)")
-        folders = folders[:COMMIT_FOLDER_LIMIT]
     failures = []
     for folder in folders:
         try:

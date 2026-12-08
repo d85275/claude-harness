@@ -59,7 +59,11 @@ STAR_REACHES_GLOB = re.compile(
 STAR_INTERPRETER = re.compile(r"python|python3(?:\.\d+)?|node")  # fullmatch; the only ones
 # Shell text that changes the code bash hands over: `$x`, `${`, `$(`, a backtick, a line joined.
 SHELL_SPLICE = re.compile(r"\\\n|\$\S|`")
-CASE_INSENSITIVE = sys.platform == "darwin"  # the default macOS filesystem ignores case
+# Does the file system ignore letter case? The default macOS file system does. For each hook
+# call guard.py also turns it on when a probe of the project folder finds a case-insensitive file
+# system elsewhere (bash_rules.folds_case, CH-44; this module does no I/O). It never turns it off
+# on macOS.
+CASE_INSENSITIVE = sys.platform == "darwin"
 
 # CH-31: a glob that could match a protected config by name is expanded against the folder, and
 # asks only when a real path hits, for these commands run directly (the first word, spelled so).

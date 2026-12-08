@@ -270,13 +270,16 @@ class CrashTests(TempCase):
                 self.assertIn("hook crashed", json.loads(proc.stdout)["systemMessage"])
 
     def test_odd_tool_input_asks(self):
+        # CH-44: these asked as a crash; now they ask as hook input that cannot be checked.
         for mode, tool_input in (("bash", "x"), ("read", [1]), ("bash", 5), ("edit", "x")):
             with self.subTest(mode=mode, tool_input=tool_input):
                 proc = run_guard(mode, {"tool_input": tool_input, "cwd": "/tmp"},
                                  env={"TMPDIR": self.markers})
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 self.assertEqual(decision(proc), "ask")
-                self.assertIn("hook crashed", json.loads(proc.stdout)["systemMessage"])
+                reason = json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+                self.assertIn("hook input: tool_input", reason)
+                self.assertIn("not checked", reason)
 
     def test_last_resort_when_the_crash_handler_fails(self):
         import guard
@@ -392,22 +395,27 @@ class WarningDedupTests(TempCase):
         with open(self.config_path(), "w") as f:
             f.write(text)
 
+    # CH-44: a file that cannot be used at all ("{not json") now asks on every call until it is
+    # fixed (test_unchecked_cases.BrokenConfigTests), so these once-per-session tests use a
+    # config problem that still only warns: an unknown key.
+    BOGUS = '{"bogus": 1}'
+
     def test_warning_shows_once_then_again_when_the_file_changes(self):
-        self.write("{not json")
+        self.write(self.BOGUS)
         self.assertIn("harness.json problems", self.call().stdout)
         again = self.call()
         self.assertEqual(again.stdout.strip(), "")
         self.assertIn("harness.json", again.stderr)  # stderr still has it every time
-        self.write("{still not json}")
+        self.write('{"other": 1}')
         self.assertIn("harness.json problems", self.call().stdout)
 
     def test_new_session_shows_it_again(self):
-        self.write("{not json")
+        self.write(self.BOGUS)
         self.call()
         self.assertIn("harness.json problems", self.call(session="other").stdout)
 
     def test_untrusted_marker_folder_warns_every_call(self):
-        self.write("{not json")
+        self.write(self.BOGUS)
         uid = os.getuid() if hasattr(os, "getuid") else 0
         path = os.path.join(self.markers, f"dev-harness-{uid}")
         elsewhere = os.path.join(self.tmp, "elsewhere")
@@ -425,7 +433,7 @@ class WarningDedupTests(TempCase):
         self.assertEqual(os.listdir(elsewhere), [])
 
     def test_a_block_does_not_use_up_the_warning(self):
-        self.write("{not json")
+        self.write(self.BOGUS)
         blocked = self.call(mode="read", tool_input={"file_path": "keys/AuthKey.p8"})
         self.assertEqual(blocked.returncode, 2)
         self.assertIn("harness.json problems", self.call().stdout)
@@ -438,13 +446,13 @@ class WarningDedupTests(TempCase):
         self.assertIn("bogus", self.call().stdout)
 
     def test_an_ask_delivers_and_records_the_warning(self):
-        self.write("{not json")
+        self.write(self.BOGUS)
         proc = self.call(tool_input={"command": "git push origin HEAD"})
         self.assertEqual(decision(proc), "ask")
         self.assertEqual(self.call().stdout.strip(), "")
 
     def test_no_session_id_warns_every_call(self):
-        self.write("{not json")
+        self.write(self.BOGUS)
         for session in (None, None, None, "", "", 5, 5):
             self.assertIn("harness.json problems", self.call(session=session).stdout)
 

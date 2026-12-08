@@ -20,7 +20,8 @@ pushPolicy covers git push and GitHub publishing only: "ask" (default) prompts t
 "deny" blocks, "allow" leaves it to the user's own permission rules. Deploys, destructive
 cloud commands and askCommands always ask.
 All keys and defaults: hooks/scripts/harness_config.py. A malformed file or an unknown key
-is reported on stderr; built-in rules still apply.
+is reported on stderr; built-in rules still apply. A file that cannot be used at all (unreadable,
+not JSON, not an object) also makes every Bash, Read and Edit call ask until it is fixed (CH-44).
 
 This file is the entry point: hook input, emit/ask/block, the crash handler, the deadline,
 dispatch, and the Read, Edit and Notification guards. The Bash rules are in bash_rules.py and the
@@ -33,6 +34,12 @@ overall deadline (bash_rules.GUARD_SECONDS, well under the 10 s hook timeout) th
 shares. A step that would wait past the deadline is cut short and the call asks; a watchdog
 answers "ask" for anything that hangs without a timeout of its own (a FIFO in place of a file, a
 stuck network folder). The Notification hook only warns.
+
+CH-44 closes the last cases that were checked as if nothing were wrong: a tool_input that is not
+an object, or a command / file_path present but not a string, asks; the Read guard checks the
+built-in credential paths before the project config loads; a Write over a file that is not a
+regular file asks without reading it; an unusable harness.json asks (above); and letter case
+also folds when a probe finds the project folder's file system ignores it (macOS always folds).
 """
 import time
 
@@ -55,6 +62,7 @@ IMPORT_ERROR = None
 try:
     import harness_config  # noqa: E402
     import bash_rules  # noqa: E402
+    import shell_check  # noqa: E402
     from bash_rules import DEFAULT_PROTECTED_CONFIGS, DEFAULT_PROTECTED_PATHS, matches  # noqa: E402
 except BaseException as _e:  # also SystemExit raised while importing
     IMPORT_ERROR = f"{type(_e).__name__}: {_e}"
@@ -87,6 +95,8 @@ PROJECT_ROOTS = []
 MODE = ""
 DATA = {}
 CFG = None  # None until the config is loaded
+UNUSABLE_CONFIG = []  # errors of harness.json files that could not be used at all (CH-44)
+INPUT_FIELDS = {"bash": "command", "read": "file_path", "edit": "file_path"}  # per guarded mode
 
 
 def add_warning(text):
@@ -105,6 +115,38 @@ def load_input():
     except Exception as e:
         problem = f"hook input could not be read ({type(e).__name__})"
     return {}, problem
+
+
+def json_kind(value):
+    """The JSON name of a value's type, for a message."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "a boolean"
+    if isinstance(value, (int, float)):
+        return "a number"
+    if isinstance(value, str):
+        return "a string"
+    if isinstance(value, list):
+        return "an array"
+    return "an object" if isinstance(value, dict) else type(value).__name__
+
+
+def input_problem(data, mode):
+    """Why a guarded mode cannot check this hook input's tool_input, or None (CH-44). Before, a
+    falsy tool_input or a null/0/empty command or file_path was checked as an empty call and
+    allowed. A missing tool_input counts as not an object; a missing command / file_path does not
+    (the field is checked only when present)."""
+    if "tool_input" not in data:
+        return "hook input has no tool_input"
+    tool_input = data["tool_input"]
+    if not isinstance(tool_input, dict):
+        return f"hook input: tool_input is {json_kind(tool_input)}, not an object"
+    field = INPUT_FIELDS[mode]
+    if field in tool_input and not isinstance(tool_input[field], str):
+        return (f"hook input: tool_input.{field} is {json_kind(tool_input[field])}, "
+                "not a string")
+    return None
 
 
 def marker_dir():
@@ -174,9 +216,10 @@ def config_key(cwd, errors, session):
 
 def load_config(cwd, session=""):
     """Config with defaults filled in; problems go on stderr every time and into CONFIG_WARNING once
-    per session and config state (a marker keyed by the problems, file mtimes and session id)."""
-    global PROJECT_ROOTS
-    cfg, errors, PROJECT_ROOTS = harness_config.load_all(cwd)
+    per session and config state (a marker keyed by the problems, file mtimes and session id).
+    UNUSABLE_CONFIG lists the files that could not be used at all: run() asks while one is."""
+    global PROJECT_ROOTS, UNUSABLE_CONFIG
+    cfg, errors, PROJECT_ROOTS, UNUSABLE_CONFIG = harness_config.load_for_guard(cwd)
     if errors:
         text = "[dev-harness] harness.json problems: " + "; ".join(errors)
         try:
@@ -235,8 +278,17 @@ def block(msg):
     sys.exit(2)
 
 
+def unusable_config_text():
+    return ("harness.json cannot be used, so its project rules are NOT active: "
+            + "; ".join(UNUSABLE_CONFIG) + ". Every Bash, Read and Edit call asks until it is "
+            "fixed.")
+
+
 def ask(reason):
     suffix = f" {CONFIG_WARNING}" if CONFIG_WARNING else ""
+    if UNUSABLE_CONFIG and unusable_config_text() not in reason and not all(
+            e in CONFIG_WARNING for e in UNUSABLE_CONFIG):
+        suffix += " [dev-harness] " + unusable_config_text()  # also once the warning was shown
     emit("ask", f"[dev-harness] {reason}{suffix}")
     sys.exit(0)
 
@@ -254,6 +306,15 @@ def guard_bash(data, cfg):
         ask(message)
 
 
+def guard_read_builtin(data):
+    """The built-in credential paths, checked before the project config loads (CH-44), so a
+    config that is slow, hangs or fails cannot turn this block into an ask. The project root is
+    not needed: every built-in pattern is `**/<name>`."""
+    path = (data.get("tool_input") or {}).get("file_path", "")
+    if matches(path, DEFAULT_PROTECTED_PATHS, data.get("cwd"), ()):
+        block(f"Reading protected credential file blocked: {path}")
+
+
 def guard_read(data, cfg):
     path = (data.get("tool_input") or {}).get("file_path", "")
     protected = DEFAULT_PROTECTED_PATHS + cfg.get("protectedPaths", [])
@@ -261,19 +322,65 @@ def guard_read(data, cfg):
         block(f"Reading protected credential file blocked: {path}")
 
 
-def edit_texts(tool_input, path):
+def file_kind(mode):
+    if stat.S_ISFIFO(mode):
+        return "a FIFO"
+    if stat.S_ISCHR(mode) or stat.S_ISBLK(mode):
+        return "a device"
+    if stat.S_ISDIR(mode):
+        return "a folder"
+    if stat.S_ISSOCK(mode):
+        return "a socket"
+    return "not a regular file"
+
+
+def check_replaced(st, path):
+    """Ask, without reading it, when the file a Write replaces is not a regular file (CH-44: a
+    FIFO never ends a read, /dev/zero never ends) or is too large to read and scan in time."""
+    if not stat.S_ISREG(st.st_mode):
+        ask(f"{path} is not a regular file ({file_kind(st.st_mode)}): the guard does not read it "
+            "to look for added test skips or lint suppressions. Approve this Write manually.")
+    if st.st_size > WRITE_READ_CAP:  # reading and scanning it would not fit in the deadline
+        ask(f"{path} is too large to check ({st.st_size} bytes, over {WRITE_READ_CAP}): the "
+            "guard does not read it to look for added test skips or lint suppressions. Approve "
+            "this Write manually.")
+
+
+def replaced_text(absolute, path):
+    """The text a Write replaces: "" for a new file, or one that cannot be stat'ed, opened or
+    decoded (then every marker in the new content counts as added). Only a regular file under
+    WRITE_READ_CAP is read: it is checked before the open (os.stat) and again on the open file
+    (os.fstat), opened without blocking, so a FIFO swapped in between cannot hang the read."""
+    try:
+        st = os.stat(absolute)
+    except OSError:
+        return ""
+    check_replaced(st, path)
+    try:
+        fd = os.open(absolute, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+                     | getattr(os, "O_NOCTTY", 0))  # a terminal swapped in is not taken over
+    except OSError:
+        return ""
+    try:
+        check_replaced(os.fstat(fd), path)
+        with os.fdopen(fd) as f:
+            fd = None  # the file object owns it now
+            return f.read()
+    except Exception:
+        return ""
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def edit_texts(tool_input, absolute, path):
     """(before, after) text of the change, as far as the hook input shows it."""
     if "edits" in tool_input:  # MultiEdit
         edits = tool_input.get("edits") or []
         return ("\n".join(e.get("old_string", "") for e in edits),
                 "\n".join(e.get("new_string", "") for e in edits))
     if "content" in tool_input:  # Write replaces the whole file
-        try:
-            with open(path) as f:
-                before = f.read()
-        except Exception:
-            before = ""
-        return before, tool_input.get("content", "")
+        return replaced_text(absolute, path), tool_input.get("content", "")
     return tool_input.get("old_string", ""), tool_input.get("new_string", "")
 
 
@@ -300,16 +407,8 @@ def guard_edit(data, cfg):
     if cfg.get("checkWeakening", True) is False:
         return
     absolute = os.path.join(data.get("cwd") or os.getcwd(), os.path.expanduser(path))
-    if "edits" not in tool_input and "content" in tool_input:  # a Write reads the old file
-        try:
-            size = os.stat(absolute).st_size
-        except OSError:
-            size = 0  # not there (a new file) or unreadable: edit_texts reads it as empty
-        if size > WRITE_READ_CAP:  # reading and scanning it would not fit in the deadline
-            ask(f"{path} is too large to check ({size} bytes, over {WRITE_READ_CAP}): the guard "
-                "does not read it to look for added test skips or lint suppressions. Approve "
-                "this Write manually.")
-    added = added_weakening(*edit_texts(tool_input, absolute), cfg.get("weakeningMarkers", []))
+    added = added_weakening(*edit_texts(tool_input, absolute, path),
+                            cfg.get("weakeningMarkers", []))
     if added:
         ask(f"This edit to {path} adds a test skip, audit exclusion, or lint suppression "
             f"({', '.join(added[:3])}). Fix the code instead, or get the owner's OK and give a "
@@ -448,10 +547,20 @@ def stop_watchdog():
         bash_rules.DEADLINE = None
 
 
+def set_case_folding(cwd):
+    """Fold letter case when the project folder's file system ignores it (one probe per call,
+    CH-44) or, as before, on macOS. Never weaker than the base rule (sys.platform == "darwin"):
+    the probe only adds folding, on a case-insensitive file system elsewhere. A case-sensitive
+    volume on macOS still folds, since a path may lie on another, case-insensitive volume."""
+    found = bash_rules.folds_case(cwd or os.getcwd())  # the folder matches() resolves against
+    shell_check.CASE_INSENSITIVE = found is True or sys.platform == "darwin"
+
+
 def main(start=None):
     """start: when the deadline counts from (START, when this file was loaded)."""
     if IMPORT_ERROR:
         guard_unavailable()
+    folding = shell_check.CASE_INSENSITIVE  # restored on the way out (in-process callers)
     try:
         run(START if start is None else start)
     except SystemExit as e:
@@ -463,13 +572,15 @@ def main(start=None):
         crashed(f"{type(e).__name__}: {e}")
     finally:
         stop_watchdog()
+        shell_check.CASE_INSENSITIVE = folding
     sys.exit(0)
 
 
 def run(start):
-    global MODE, DATA, CFG
+    global MODE, DATA, CFG, UNUSABLE_CONFIG
     MODE = sys.argv[1] if len(sys.argv) > 1 else ""
     mode = MODE
+    UNUSABLE_CONFIG = []
     if mode in GUARDED:
         bash_rules.DEADLINE = start + bash_rules.GUARD_SECONDS
         start_watchdog(start)
@@ -479,6 +590,13 @@ def run(start):
         if mode in GUARDED:
             ask(f"{problem}; this call was not checked. Approve it manually.")
         add_warning(f"[dev-harness] {problem}; this call was not checked.")
+    if mode in GUARDED:
+        problem = input_problem(data, mode)
+        if problem:
+            ask(f"{problem}; this call was not checked. Approve it manually.")
+        set_case_folding(data.get("cwd"))
+    if mode == "read":
+        guard_read_builtin(data)  # before the config: loading it cannot turn this block into an ask
     CFG = cfg = load_config(data.get("cwd"), data.get("session_id", ""))
     {"bash": guard_bash, "read": guard_read, "edit": guard_edit, "notify": notify}.get(
         mode, lambda d, c: None)(data, cfg)
@@ -486,6 +604,8 @@ def run(start):
         ask(f"The guard ran out of time: its checks did not finish within "
             f"{bash_rules.GUARD_SECONDS:g} s (a slow git, disk or network folder, or a very "
             "large command), so this call was not checked in full. Approve it manually.")
+    if mode in GUARDED and UNUSABLE_CONFIG:  # after the rules, so a block stays a block
+        ask(unusable_config_text())
     if mode in ("bash", "read", "edit", "notify"):  # allowed: only a config warning to show
         emit(pre_tool_use=mode != "notify")
 

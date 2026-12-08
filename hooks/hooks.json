@@ -18,6 +18,11 @@
       {
         "hooks": [{ "type": "command", "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard.py\" notify", "timeout": 10 }]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [{ "type": "command", "command": "python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1 || echo '{\"systemMessage\": \"[dev-harness] python3 (3.9 or newer) is missing or does not work, so the dev-harness guard cannot run: Bash, Read and Edit calls are NOT checked. Install Python 3 so that python3 is on PATH, then restart Claude Code.\", \"hookSpecificOutput\": {\"hookEventName\": \"SessionStart\", \"additionalContext\": \"[dev-harness] python3 is missing or does not work, so the dev-harness guard hooks cannot run and Bash, Read and Edit calls are NOT checked. Tell the user.\"}}'", "timeout": 10 }]
+      }
     ]
   }
 }

@@ -374,12 +374,15 @@ class UnreachableConfigTests(LoaderTestCase):
         self.assertEqual(cfg, harness_config.DEFAULTS)
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("NOT active", errors[0])
-        payload = json.dumps({"tool_input": {"file_path": os.path.join(self.cwd, "k", "a.pem")},
-                              "cwd": self.cwd})
         env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
-        proc = subprocess.run([sys.executable, "-I", GUARD, "read"], input=payload,
-                              capture_output=True, text=True, timeout=20, env=env)
-        self.assertEqual(proc.returncode, 2)  # built-in rules still apply
+        # CH-44: the Read guard blocks a built-in credential path before it loads the config, so
+        # its stderr has no config warning; the Bash credential pass runs after the load.
+        for mode, tool_input in (("read", {"file_path": os.path.join(self.cwd, "k", "a.pem")}),
+                                 ("bash", {"command": "cat k/a.pem"})):
+            payload = json.dumps({"tool_input": tool_input, "cwd": self.cwd})
+            proc = subprocess.run([sys.executable, "-I", GUARD, mode], input=payload,
+                                  capture_output=True, text=True, timeout=20, env=env)
+            self.assertEqual(proc.returncode, 2)  # built-in rules still apply
         self.assertIn("NOT active", proc.stderr)
 
     def test_dangling_symlink(self):
@@ -421,10 +424,24 @@ class GuardIntegrationTests(LoaderTestCase):
         self.write("{not json")
         proc = self.guard("read", {"file_path": os.path.join(self.cwd, "keys", "a.pem")})
         self.assertEqual(proc.returncode, 2)
+        # CH-44: the Read guard blocks a built-in path before the config loads; the Bash
+        # credential pass runs after it, so its stderr carries the config problem.
+        proc = self.guard("bash", {"command": "cat keys/a.pem"})
+        self.assertEqual(proc.returncode, 2)
         self.assertIn("harness.json", proc.stderr)
 
-    def test_allow_path_emits_system_message_and_model_context(self):
+    def test_malformed_file_asks(self):
+        # CH-44: was the allow path below (a warning only); a file that cannot be used asks.
         self.write("{not json")
+        proc = self.guard("bash", {"command": "ls"})
+        self.assertEqual(proc.returncode, 0)
+        out = self.stdout_json(proc)
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+        self.assertIn("harness.json", out["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertIn("harness.json", out["systemMessage"])
+
+    def test_allow_path_emits_system_message_and_model_context(self):
+        self.write(json.dumps({"protectedPath": ["x"]}))  # a warning only (CH-44: not "{not json")
         proc = self.guard("bash", {"command": "ls"})
         self.assertEqual(proc.returncode, 0)
         self.assertIn("harness.json", proc.stderr)
@@ -505,6 +522,7 @@ class GuardIntegrationTests(LoaderTestCase):
         sys.path.insert(0, os.path.dirname(GUARD))
         import guard
         self.addCleanup(lambda: setattr(guard, "CONFIG_WARNING", ""))
+        self.addCleanup(lambda: setattr(guard, "UNUSABLE_CONFIG", []))  # CH-44: set by load_config
         with mock.patch.object(sys, "stderr", None):
             guard.load_config(self.cwd)
         self.assertIn("harness.json problems", guard.CONFIG_WARNING)
@@ -535,7 +553,13 @@ class GuardIntegrationTests(LoaderTestCase):
         self.write("[" * 100000 + "]" * 100000)
         proc = self.guard("read", {"file_path": os.path.join(self.cwd, "keys", "a.pem")})
         self.assertEqual(proc.returncode, 2)
+        # CH-44: the Read block comes before the config loads; the Bash credential pass runs
+        # after it, so its stderr carries the config problem, and a harmless call asks.
+        proc = self.guard("bash", {"command": "cat keys/a.pem"})
+        self.assertEqual(proc.returncode, 2)
         self.assertIn("harness.json", proc.stderr)
+        proc = self.guard("bash", {"command": "ls"})
+        self.assertEqual(self.stdout_json(proc)["hookSpecificOutput"]["permissionDecision"], "ask")
 
     def test_bad_marker_does_not_disable_builtin_weakening_check(self):
         self.write(json.dumps({"weakeningMarkers": ["("]}))

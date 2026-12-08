@@ -24,6 +24,8 @@ true if any source says true; presets (explicit on) and disabledPresets (explici
 are each unioned, but a name in both is on unless the same file lists it in both (then off);
 unknown preset names are reported and dropped; for the rest the root wins, falling back to nested files.
 `project_roots(cwd)` gives each loaded file's project folder, for matching relative globs.
+`load_for_guard(cwd)` also lists the files that could not be used at all; the guard asks while one
+is (CH-44).
 
 The optional `planning` object (paths `/plan` writes to) is checked like `tickets` (its problems are
 reported with the rest) but is not part of the guard's config: `load_config` and `load_all` return
@@ -418,7 +420,19 @@ def _merge_planning(sources):
 def load_all(cwd, planning=False):
     """(config, errors, roots). Never raises; roots are the project folders of loaded files.
     With planning=True the config also holds the merged `planning` object (not for the guard)."""
-    errors = []
+    return _load(cwd, planning)[:3]
+
+
+def load_for_guard(cwd):
+    """(config, errors, roots, unusable): load_all plus the errors of the config files that could
+    not be used at all (unreadable, not JSON or not UTF-8, not a JSON object) and of a loader
+    failure. Each drops every rule its file holds, so the guard asks while any is listed (CH-44);
+    the other errors (an unknown key, a bad value) only warn. Never raises."""
+    return _load(cwd, False)
+
+
+def _load(cwd, planning):
+    errors, unusable = [], []
     try:
         paths, notices = locate(cwd)
         errors.extend(notices)
@@ -427,7 +441,9 @@ def load_all(cwd, planning=False):
             given, raw, errs = _load_file(path)
             sources.append(given)
             errors.extend(errs)
-            if raw is not None:
+            if raw is None:  # the whole file is unusable: _load_file says why
+                unusable.extend(errs)
+            else:
                 loaded.append((path, raw))
         if len(loaded) > 1 and any(raw != loaded[0][1] for _, raw in loaded[1:]):
             errors.append("configs differ; merged " + " and ".join(p for p, _ in loaded)
@@ -436,14 +452,15 @@ def load_all(cwd, planning=False):
         cfg = _merge(sources)
         if planning:
             cfg["planning"] = _merge_planning(sources)
-        return cfg, errors, roots
+        return cfg, errors, roots, unusable
     except Exception as e:  # never crash a hook: report and fall back to defaults
-        errors.append(f"unexpected {type(e).__name__} while loading harness.json: {e}; using "
-                      "defaults, so ALL project protections are NOT active")
+        problem = (f"unexpected {type(e).__name__} while loading harness.json: {e}; using "
+                   "defaults, so ALL project protections are NOT active")
+        errors.append(problem)
         cfg = copy.deepcopy(DEFAULTS)
         if planning:
             cfg["planning"] = dict(PLANNING_DEFAULTS)
-        return cfg, errors, []
+        return cfg, errors, [], unusable + [problem]
 
 
 def detection_roots(cwd):

@@ -134,8 +134,9 @@ class CrashTests(TempProject):
             ("edit", {"tool_input": {"file_path": "t.py", "edits": ["bad"]}, "cwd": self.cwd}),
             ("edit", {"tool_input": {"file_path": "t.py", "old_string": "a",
                                      "new_string": "b"}, "cwd": 5}),
-            ("bash", {"tool_input": "ls", "cwd": self.cwd}),
-            ("read", {"tool_input": {"file_path": 7}, "cwd": self.cwd}),
+            # CH-44: a tool_input that is not an object ("ls") or a file_path that is not a
+            # string (7) no longer reaches a crash: it asks as bad hook input
+            # (test_unchecked_cases.ToolInputShapeTests).
         ]
         for mode, payload in cases:
             with self.subTest(mode=mode, payload=payload):
@@ -302,17 +303,15 @@ class HangTests(TempProject):
 
     def test_a_hang_in_each_guarded_mode_asks_in_time(self):
         os.mkfifo(os.path.join(self.cwd, ".claude", "harness.json"))
-        other = os.path.join(self.tmp, "other")
-        os.makedirs(os.path.join(other, ".claude"))
-        fifo_file = os.path.join(other, "notes.txt")
-        os.mkfifo(fifo_file)
+        # CH-44: a Write over a FIFO no longer hangs (it asks at once, "not a regular file";
+        # test_unchecked_cases.NonRegularWriteTests), so the edit case hangs on the config too.
         started = [
             start_guard("bash", {"tool_input": {"command": "ls"}, "cwd": self.cwd}, env=self.env),
             start_guard("read", {"tool_input": {"file_path": "README.md"}, "cwd": self.cwd},
                         env=self.env),
-            # Write over a FIFO: reading the old content never returns.
-            start_guard("edit", {"tool_input": {"file_path": fifo_file, "content": "x"},
-                                 "cwd": other}, env=self.env),
+            start_guard("edit", {"tool_input": {"file_path": "a.txt", "old_string": "a",
+                                                "new_string": "b"}, "cwd": self.cwd},
+                        env=self.env),
         ]
         for mode, s in zip(("bash", "read", "edit"), started):
             with self.subTest(mode=mode):
