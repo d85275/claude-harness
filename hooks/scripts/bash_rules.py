@@ -8,7 +8,10 @@ scanner knowledge only removes a hit inside a proven data heredoc body (see Shel
 The credential, device-reset and always-ask rules drop such a hit the same way, from the same
 spans (DataText). One narrow exception for the publish rule only (CH-37, search_text_only): a
 command that is a single read-only search, whose every publish hit lies inside its inert
-pattern argument, is not a publish.
+pattern argument, is not a publish. Two for the credential rule (CH-46, credential_words): the
+inert pattern of such a search, and the destination of `cp <template> <dst>`, are not reads.
+One for the gcloud always-ask pattern (CH-46, gcloud_filter_only): in a command that is one
+inert gcloud command, a verb glued to `--filter=` is filter text.
 """
 import fnmatch
 import os
@@ -46,6 +49,13 @@ ALWAYS_ASK_COMMANDS = [
     r"\bterraform\s+(apply|destroy)\b",
     r"\bkubectl\s+(apply|delete)\b",
 ]
+# CH-46: the gcloud pattern above with one change: a verb glued right after `--filter=` is the
+# filter's text (`gcloud compute instances list --filter=update`). Used in its place only when
+# the whole command is one inert simple command whose first word is gcloud (gcloud_filter_only),
+# so no other command on the line can take that text as its verb at run time
+# (`... | cut -d= -f2 | xargs gcloud compute instances`).
+GCLOUD_FILTER_PATTERN = (r"(?m)^(?=([^\n]*?\bgcloud\b))\1[^\n]*\b(?<!--filter=)"
+                         r"(deploy|delete|set-iam-policy|update)\b")
 READ_VERBS = {
     "cat", "head", "tail", "less", "more", "bat", "cp", "mv", "scp", "rsync", "base64",
     "xxd", "od", "hexdump", "strings", "openssl", "keytool", "jq", "sed", "awk", "grep",
@@ -314,8 +324,14 @@ def check(cmd, cfg, cwd, roots):
     # Paths are read outside data heredoc bodies only (CH-10); the read verb may be anywhere.
     deadline = time.monotonic() + seconds_left(CREDENTIAL_SECONDS)
     too_large = len(cmd) > shell_scan.LONGEST_COMMAND
+    # CH-46: a search pattern (`grep '.env' README.md`) or the file `cp <x>.example` writes is not
+    # read; credential_words leaves out exactly those words, and None means every word counts.
+    kept = None if too_large else credential_words(cmd)
     try:
-        tokens = text.outside.split() if too_large else shlex.split(text.outside, posix=True)
+        if kept is not None:
+            tokens = kept
+        else:
+            tokens = text.outside.split() if too_large else shlex.split(text.outside, posix=True)
     except ValueError:
         tokens = text.outside.split()
     # Each token is also read without glued shell punctuation (CH-11); the original stays too.
@@ -392,7 +408,10 @@ def check(cmd, cfg, cwd, roots):
             return ask
     # Reached under "allow" too: a deploy or askCommand chained onto a push still asks. Text
     # inside a proven data heredoc body (a checklist that names a deploy) is not a hit (CH-33).
-    for pattern in ALWAYS_ASK_COMMANDS + [re.escape(c) for c in cfg.get("askCommands", [])]:
+    always = list(ALWAYS_ASK_COMMANDS)
+    if gcloud_filter_only(cmd):  # CH-46
+        always[always.index(ALWAYS_ASK_COMMANDS[1])] = GCLOUD_FILTER_PATTERN
+    for pattern in always + [re.escape(c) for c in cfg.get("askCommands", [])]:
         if text.search(pattern):
             return ("ask", "Outward-facing or destructive command needs the owner's explicit OK: "
                     f"{cmd[:200]}")
@@ -669,6 +688,13 @@ def inert_words(cmd):
 def search_patterns(args, grammar):
     """Indices in args (the words after the searcher) of the pattern words, or None when a word
     is not on the grammar's lists, an option lacks its value, or there is no pattern."""
+    parsed = parse_search(args, grammar)
+    return parsed[0] if parsed else None
+
+
+def parse_search(args, grammar):
+    """(pattern indices, positional indices) in args, the words after the searcher; or None as
+    in search_patterns. The positional pattern, when there is one, is in both lists."""
     g = grammar
     patterns, positional, i, only_positional = [], [], 0, False
     while i < len(args):
@@ -712,7 +738,7 @@ def search_patterns(args, grammar):
         i += 1
     if not patterns and g["positional_pattern"] and positional:
         patterns.append(positional[0])
-    return patterns or None
+    return (patterns, positional) if patterns else None
 
 
 def search_text_only(cmd, cfg, cwd, roots):
@@ -724,14 +750,24 @@ def search_text_only(cmd, cfg, cwd, roots):
         return False
 
 
-def _search_text_only(cmd, cfg, cwd, roots):
+def inert_command(cmd):
+    """The words of cmd ([(value, start, end)]) when it is one simple command of inert words that
+    shell_scan reads the same way (no heredoc, nothing joined or dropped) and no DATA_TEXT_UNSAFE
+    check holds; else None. The shared first step of CH-37 and CH-46."""
     if "\x00" in cmd or len(cmd) > shell_scan.LONGEST_COMMAND or data_text_unsafe(cmd, cmd, []):
-        return False
+        return None
     words = inert_words(cmd)
     if not words or shell_scan.shell_words(cmd) != [w for w, _, _ in words]:
-        return False
+        return None
     full, main, heredocs, spans, _ = shell_scan.scan_shell(cmd)
     if full != cmd or main != cmd or heredocs or spans:
+        return None
+    return words
+
+
+def _search_text_only(cmd, cfg, cwd, roots):
+    words = inert_command(cmd)
+    if not words:
         return False
     raw = [cmd[a:b] for _, a, b in words]  # command names must be plain, unquoted words
     if raw[0] in SEARCHERS:
@@ -753,6 +789,70 @@ def _search_text_only(cmd, cfg, cwd, roots):
     check = within_deadline(ShellCheck(dict(cfg, protectedConfigs=[]), cwd, roots))
     check.run(rest)
     return not check.publish
+
+
+# --- CH-46: a credential path named by a word the command does not read ------------------------
+TEMPLATE_SUFFIXES = (".example", ".sample", ".template")  # matches() never protects these
+# Only the searchers that are read verbs (READ_VERBS): egrep and fgrep are not (a known gap), so
+# narrowing them would change nothing today and would silently apply once they are added.
+CREDENTIAL_SEARCHERS = {"grep": GREP_GRAMMAR, "rg": RG_GRAMMAR}
+
+
+def gcloud_filter_only(cmd):
+    """CH-46: is cmd one inert simple command (inert_command) whose first word is `gcloud`,
+    written so? Only then may GCLOUD_FILTER_PATTERN stand in for the gcloud pattern. Any error:
+    False."""
+    try:
+        words = inert_command(cmd)
+        return bool(words) and cmd[words[0][1]:words[0][2]] == "gcloud"
+    except Exception:
+        return False
+
+
+def credential_words(cmd):
+    """The words of cmd the credential rule reads, when cmd has one of two exact shapes in which
+    a word that names a credential path is not read; None otherwise (every word counts, as
+    before). Both shapes need an inert command (inert_command: one simple command, no operator,
+    expansion, glob, redirect or heredoc):
+    - a search: `grep` or `rg` (CREDENTIAL_SEARCHERS) as the plain first word, every other
+      word on that searcher's CH-37 list. The pattern words (the -e/--regexp values, else the first
+      positional) are left out; every pattern word must come before the first file operand, so
+      a grep that does not reorder its arguments (POSIXLY_CORRECT) cannot read one as a file.
+      File operands and option values stay in (`grep '.env' .env`, `rg -g .env x` still block),
+      and `-f` or any option not on the list leaves nothing out;
+    - `cp <src> <dst>`, exactly these three words, <src> a template (its name ends `.example`,
+      `.sample` or `.template`, which matches() never treats as a credential) and neither word
+      starting with `-`: <dst> is written, not read, and is left out.
+    Any error: None."""
+    try:
+        return _credential_words(cmd)
+    except Exception:
+        return None
+
+
+def _credential_words(cmd):
+    words = inert_command(cmd)
+    if not words:
+        return None
+    values = [w for w, _, _ in words]
+    first = cmd[words[0][1]:words[0][2]]  # the command name as written: plain, unquoted
+    if first == "cp" and len(values) == 3:
+        src, dst = values[1], values[2]
+        if (src.startswith("-") or dst.startswith("-")
+                or not os.path.basename(src).endswith(TEMPLATE_SUFFIXES)):
+            return None
+        return values[:2]
+    if first not in CREDENTIAL_SEARCHERS:
+        return None
+    parsed = parse_search(values[1:], CREDENTIAL_SEARCHERS[first])
+    if not parsed:
+        return None
+    patterns, positional = parsed
+    files = [k for k in positional if k not in patterns]
+    if files and max(patterns) > min(files):
+        return None
+    left_out = {k + 1 for k in patterns}  # indices in values (the searcher is word 0)
+    return [v for k, v in enumerate(values) if k not in left_out]
 
 
 def push_policy_files_changed(cwd):

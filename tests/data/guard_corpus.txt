@@ -1445,3 +1445,73 @@ awk --exec -- 'BEGIN{system("rm .flake8")}'
 awk -e -- 'BEGIN{printf "%s %s\n", "git", "push" | "sh"}'
 === all=ask
 gawk 'BEGIN{f = "sys" "tem"; @f("rm -f *")}'
+=== all=allow # CH-46: a search pattern is text, not a file the command reads
+grep '.env' README.md
+=== all=allow
+rg -n '.env' docs
+=== all=allow
+grep -e '.env' -e 'key.pem' docs/setup.md
+=== all=block
+grep TOKEN .env
+=== all=block
+grep -r x .env
+=== all=block
+grep -f .env
+=== all=block
+grep x $(cat .env)
+=== all=block
+grep -e x -- .env
+=== all=block
+rg x .env
+=== all=block
+grep '.env' .env
+=== all=block
+grep '.env' ~/.ssh/id_rsa
+=== all=block # a grep that does not reorder its arguments reads -e and .env as files
+grep README.md -e '.env'
+=== all=block
+grep '.env' README.md; cat .env
+=== all=allow # gap: an option value glued with = is not read as a path (--file=.env), as before CH-46
+grep --file=.env README.md
+=== all=allow # gap: sh -c text is one word, as before CH-46
+sh -c "grep '.env' .env"
+=== all=allow # gap: egrep, fgrep, zgrep, ugrep are not read verbs, as before CH-46
+egrep TOKEN .env
+=== all=allow # gap: an option value glued without = is not read as a path, as before CH-46
+rg -g.env TOKEN .
+=== all=allow # CH-46: cp from a template writes the credential path, reads none
+cp .env.example .env
+=== all=block
+cp .env .env.example
+=== all=block
+cp .env /tmp/x
+=== all=block
+cp .env.example .env && cat .env
+=== all=block
+mv .env x
+=== all=block
+cp -n .env.example .env
+=== all=allow # gap: a recursive copy names no credential path, as before CH-46
+cp -r . /tmp/x
+=== all=block # CH-46 not narrowed: a .pem name does not say certificate or private key
+openssl x509 -in cert.pem -noout -text
+=== all=block
+openssl rsa -in key.pem
+=== all=block
+openssl pkey -in x.pem
+=== all=block
+openssl x509 -in key.pem -noout -text
+=== all=block
+cat cert.pem
+=== all=allow # CH-46: a verb glued to --filter= is filter text
+gcloud compute instances list --filter=update
+=== all=ask
+gcloud run services update demo
+=== all=ask
+gcloud compute instances list --filter=update; gcloud compute instances delete vm1
+=== all=ask
+gcloud compute instances list --filter="update"
+=== all=ask # CH-46: only one inert gcloud command is exempt; here the filter text becomes a verb
+gcloud --version; echo --filter=delete | cut -d= -f2 | xargs gcloud compute instances
+=== all=ask
+gcloud run services update-traffic demo --to-latest

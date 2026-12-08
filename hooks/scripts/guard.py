@@ -82,13 +82,25 @@ ANSWERED = False  # set once an answer (emit or block) is on its way
 WRITE_READ_CAP = 8 * 1024 * 1024
 
 # An edit that adds one of these switches a check off instead of fixing the code.
+SKIP_MARKER = r"@(unittest\.)?skip"  # @skip, @unittest.skip, @unittest.skipIf, ...
 WEAKENING_MARKERS = [
     r"\bXCTSkip\b", r"\bperformAccessibilityAudit\b[^\n]*\{",
-    r"@(unittest\.)?skip", r"\bpytest\.mark\.(skip|xfail)\b", r"\b(it|test|describe)\.skip\(",
+    SKIP_MARKER, r"\bpytest\.mark\.(skip|xfail)\b", r"\b(it|test|describe)\.skip\(",
     r"\bx(it|describe)\(", r"@Ignore\b", r"@Disabled\b", r"@Suppress(Lint|Warnings)?\b",
     r"\bswiftlint:disable\b", r"\beslint-disable", r"@ts-(ignore|nocheck|expect-error)\b",
     r"#\s*noqa\b", r"#\s*type:\s*ignore\b", r"\bnolint\b", r"--no-verify\b",
 ]
+# CH-46: a unittest skipIf / skipUnless whose whole condition is one platform test, with a plain
+# reason string and nothing else up to the end of the line (checked by platform_skip_runs_here,
+# which knows whether the end of the text is the end of the file). It does not count as a skip
+# when it leaves the test running on this machine; any other form counts.
+_LIT = r"(?:\"[A-Za-z0-9_.-]*\"|'[A-Za-z0-9_.-]*')"
+PLATFORM_SKIP = re.compile(
+    r"@unittest\.(?P<kind>skipIf|skipUnless)\(\s*(?:"
+    r"(?P<neg>not\s+)?sys\.platform\.startswith\(\s*(?P<prefix>" + _LIT + r")\s*\)"
+    r"|(?P<subject>sys\.platform|os\.name|platform\.system\(\))\s*(?P<op>==|!=)\s*"
+    r"(?P<value>" + _LIT + r"))"
+    r"\s*,\s*(?:\"[^\"\\\n]*\"|'[^'\\\n]*')\s*\)[ \t]*")
 
 
 # Set by load_input, load_config and the guards: text shown to the user and the model (exit 0
@@ -393,26 +405,94 @@ def replaced_text(absolute, path):
             os.close(fd)
 
 
+def joined(pieces):
+    """The pieces joined with newlines, and the offsets of those joining newlines (CH-46: they
+    are not line ends in the file, so platform_skip_runs_here does not count them as one)."""
+    text, joins = "", set()
+    for i, piece in enumerate(pieces):
+        if i:
+            joins.add(len(text))
+            text += "\n"
+        text += piece
+    return text, frozenset(joins)
+
+
 def edit_texts(tool_input, absolute, path):
-    """(before, after) text pairs of the change, as far as the hook input shows it. Each form
-    the input carries is a pair of its own (CH-45: `edits` no longer hides `content`)."""
+    """(before, after, whole, joins) for each form of the change the hook input shows (CH-45:
+    `edits` no longer hides `content`). whole: after is the whole new file (a Write), so its
+    end ends a line; joins: offsets in after of newlines that only join MultiEdit pieces."""
     pairs = []
     if "edits" in tool_input:  # MultiEdit; input_problem asks when it is not a list
         edits = tool_input["edits"]
-        pairs.append(("\n".join(e.get("old_string", "") for e in edits),
-                      "\n".join(e.get("new_string", "") for e in edits)))
+        after, joins = joined([e.get("new_string", "") for e in edits])
+        pairs.append(("\n".join(e.get("old_string", "") for e in edits), after, False, joins))
     if "content" in tool_input:  # Write replaces the whole file
-        pairs.append((replaced_text(absolute, path), tool_input.get("content", "")))
+        pairs.append((replaced_text(absolute, path), tool_input.get("content", ""), True,
+                      frozenset()))
     if not pairs or "old_string" in tool_input or "new_string" in tool_input:
-        pairs.append((tool_input.get("old_string", ""), tool_input.get("new_string", "")))
+        pairs.append((tool_input.get("old_string", ""), tool_input.get("new_string", ""), False,
+                      frozenset()))
     return pairs
 
 
-def added_weakening(before, after, extra=()):
+def platform_skip_runs_here(text, pos, ends_line, joins=frozenset()):
+    """CH-46: is the skip marker at pos the start of a PLATFORM_SKIP decorator that leaves the
+    test running on this machine (skipIf with a false condition, skipUnless with a true one)?
+    The decorator must be followed by a newline in text that is not one of joins (the newlines
+    that join MultiEdit pieces), or by the end of text when ends_line says the text ends the
+    file (a Write's content). An Edit's new_string ends where the file may go on, on the same
+    line (`PLACEHOLDER and unittest.skip("y")`), so it needs its own newline. The condition is
+    worked out here, from sys.platform, os.name or platform.system(); nothing in the text is
+    run. Any other form, or any error: False (it counts as a skip)."""
+    try:
+        m = PLATFORM_SKIP.match(text, pos)
+        if not m or m.end() in joins:
+            return False
+        rest = text[m.end():m.end() + 2]
+        if not (rest.startswith("\n") or rest == "\r\n" or (ends_line and rest == "")):
+            return False
+        if m.group("prefix") is not None:
+            holds = sys.platform.startswith(m.group("prefix")[1:-1])
+            if m.group("neg"):
+                holds = not holds
+        else:
+            subject = m.group("subject")
+            if subject == "sys.platform":
+                actual = sys.platform
+            elif subject == "os.name":
+                actual = os.name
+            else:
+                import platform
+                actual = platform.system()
+            holds = (actual == m.group("value")[1:-1]) == (m.group("op") == "==")
+        return holds if m.group("kind") == "skipUnless" else not holds
+    except Exception:
+        return False
+
+
+def count_marker(marker, text, platform_aware=False, ends_line=False, joins=frozenset()):
+    """How often a weakening marker occurs in text. With platform_aware (only the built-in
+    SKIP_MARKER), a platform skip that leaves the test running here (platform_skip_runs_here,
+    with ends_line and joins) is not a hit; every other marker, including a project's own,
+    counts as written."""
+    if not platform_aware:
+        return len(re.findall(marker, text))
+    return sum(1 for m in re.finditer(marker, text)
+               if not platform_skip_runs_here(text, m.start(), ends_line, joins))
+
+
+def added_weakening(before, after, extra=(), whole=False, joins=frozenset()):
+    """The markers that occur more often in after than in before. whole: after is the whole
+    new file (a Write's content), so its end is the end of a line; otherwise (an Edit's
+    new_string, a MultiEdit piece) it is not, and neither is a newline in joins (one that only
+    joins MultiEdit pieces). before is read as if every end of a piece ended a line, which can
+    only lower its count, so it never hides a skip added in after."""
     added = []
-    for m in WEAKENING_MARKERS + list(extra):
+    markers = [(m, m == SKIP_MARKER) for m in WEAKENING_MARKERS] + [(m, False) for m in extra]
+    for m, platform_aware in markers:
         try:
-            if len(re.findall(m, after)) > len(re.findall(m, before)):
+            if (count_marker(m, after, platform_aware, ends_line=whole, joins=joins)
+                    > count_marker(m, before, platform_aware, ends_line=True)):
                 added.append(m)
         except re.error:  # a bad project pattern must not disable the other checks
             continue
@@ -432,8 +512,9 @@ def guard_edit(data, cfg):
         return
     absolute = os.path.join(data.get("cwd") or os.getcwd(), os.path.expanduser(path))
     added = []
-    for before, after in edit_texts(tool_input, absolute, path):
-        added += [m for m in added_weakening(before, after, cfg.get("weakeningMarkers", []))
+    for before, after, whole, joins in edit_texts(tool_input, absolute, path):
+        added += [m for m in added_weakening(before, after, cfg.get("weakeningMarkers", []),
+                                             whole, joins)
                   if m not in added]
     if added:
         ask(f"This edit to {path} adds a test skip, audit exclusion, or lint suppression "
