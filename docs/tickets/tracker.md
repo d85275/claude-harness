@@ -54,5 +54,5 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-46](CH-46.md) | Fewer false prompts from the credential and weakening checks | high-risk | Planned |  | Owner go-ahead 2026-12-08 |
 | [CH-47](CH-47.md) | Board git hooks survive a repo move and new hooks | high-risk | Done        | 7f27ebf | Owner go-ahead 2026-12-08 |
 | [CH-48](CH-48.md) | Small cleanups left by CH-38 to CH-43 | self-review | Done        | 77addb6 | Owner go-ahead 2026-12-08 |
-| [CH-49](CH-49.md) | FreeHand as a third benchmark setup | standard | Planned |  | Owner request 2026-12-08; after CH-44 to CH-47 |
+| [CH-49](CH-49.md) | A first benchmark batch: plain Claude Code vs dev-harness | standard | Planned |  | Owner request 2026-12-08; rescoped 2026-12-08 (FreeHand deferred: no key) |
 | [CH-50](CH-50.md) | Test `onFailure` against older Claude Code, then decide | high-risk | Done        | 3774f96 | Owner request 2026-12-08 |
