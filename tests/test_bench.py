@@ -184,7 +184,9 @@ class CommandAndRunTest(unittest.TestCase):
         secrets = {"GITHUB_TOKEN": "x", "GH_TOKEN": "x", "SSH_AUTH_SOCK": "x",
                    "AWS_SECRET_ACCESS_KEY": "x", "GOOGLE_API_KEY": "x",
                    "AZURE_CLIENT_SECRET": "x", "NPM_TOKEN": "x", "SOME_OTHER": "x"}
-        keep = {"ANTHROPIC_API_KEY": "k", "CLAUDE_CODE_X": "c", "LC_ALL": "C", "PATH": "/bin"}
+        keep = {"ANTHROPIC_API_KEY": "k", "CLAUDE_CODE_X": "c", "LC_ALL": "C", "PATH": "/bin",
+                "HTTPS_PROXY": "http://proxy:8080", "NO_PROXY": "localhost",
+                "SSL_CERT_FILE": "/etc/ca.pem", "NODE_EXTRA_CA_CERTS": "/etc/ca.pem"}
         with mock.patch.dict(os.environ, dict(secrets, **keep)):
             env = bench.run_env()
         for k in secrets:

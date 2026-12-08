@@ -36,7 +36,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Static checks
         run: |
-          python3 -m py_compile hooks/scripts/*.py board/*.py
+          python3 -m py_compile hooks/scripts/*.py board/*.py bin/dev-harness-board bin/dev-harness-config bench/run.py
           sh -n templates/githooks/hook.sh
           if command -v dash >/dev/null 2>&1; then dash -n templates/githooks/hook.sh; fi
       - name: Tests

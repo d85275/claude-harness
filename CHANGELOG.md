@@ -12,6 +12,8 @@ A version's date is set when the owner tags the release; until then it reads `Un
 
 ### Changed
 
+- **Small cleanups.** The Harness section template describes `self-review` by risk, as `/plan` does; the `/plan-review` brief points at the plan-reviewer's own Files and shell rules instead of restating them; `bench/run.py` passes proxy and CA settings to the child and its dry run says the spend cap is rough; CI also compiles `bin/*` and `bench/run.py`; two unused helpers are removed from `board/`. (CH-48)
+
 - **A lighter review path where it adds little.** Minor reviewer notes no longer start a fix loop: `/review` has the coordinator fix one that cannot change behaviour (a comment, docs prose, a test name; never on a `high-risk` ticket) itself by amending the ticket's commit, sends every other Minor to the ticket's Follow-ups, and raises a Minor that is really a correctness or safety problem to Important. A `self-review` ticket may be implemented by the coordinator (`/start-ticket`) and is reviewed by it instead of a reviewer agent (`/review`); `/review` reads the diff first and moves it up to `standard` or `high-risk` if the diff is not that light. `/plan` and the ticket templates describe `self-review` by risk, and the review levels are named `standard`, `self-review` and `high-risk` everywhere (was "ordinary" in `/plan`, `reviewer` and `plan-reviewer`). (CH-42)
 
 ### Fixed

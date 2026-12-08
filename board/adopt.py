@@ -992,10 +992,6 @@ def _hash_tree(root, res):
 
 # ------------------------------------------------------------------ the list
 
-def _row_of(model, tid):
-    return next((r for r in model.rows if r.id == tid), None)
-
-
 def ticket_list(res, old, names, guessed):
     """Lines of the list the owner confirms: every ticket the board would show, per column, with
     its source and what its state was read from. Marks: UNKNOWN (no alias), NO STATE, a suggested

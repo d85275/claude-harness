@@ -185,7 +185,10 @@ def git(repo, *args, env=None):
                           text=True, env=env, timeout=60, check=True)
 
 
-ENV_KEEP = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR"}
+ENV_KEEP = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR",
+            # network settings a proxy or a company CA needs; no credentials
+            "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
+            "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"}
 ENV_KEEP_PREFIX = ("LC_", "ANTHROPIC_", "CLAUDE_")
 
 
@@ -329,7 +332,7 @@ def main(argv=None):
     worst = len(plan) * args.max_budget_usd
 
     if args.dry_run:
-        print("%d planned run(s); worst case spend %.2f USD (--max-budget-usd %.2f each). Nothing is called."
+        print("%d planned run(s); spend at most roughly %.2f USD (--max-budget-usd %.2f each). Nothing is called."
               % (len(plan), worst, args.max_budget_usd))
         for t, s, r in plan:
             print("\n[%s / %s / #%d] risk=%s expect=%s%s" % (

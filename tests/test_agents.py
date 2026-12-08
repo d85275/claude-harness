@@ -327,7 +327,8 @@ class LightReviewTextTest(unittest.TestCase):
 
     def test_self_review_triggers_live_only_in_review(self):
         for rel in ("commands/plan.md", "commands/start-ticket.md", "templates/ticket-template.md",
-                    "docs/tickets/TEMPLATE.md", "docs/agents.md"):
+                    "docs/tickets/TEMPLATE.md", "docs/agents.md",
+                    "templates/CLAUDE-harness-section.md"):  # CH-48
             with self.subTest(rel=rel):
                 t = self.read(rel)
                 self.assertIn("`/review` moves it up if the diff is not that light", t)
@@ -337,6 +338,14 @@ class LightReviewTextTest(unittest.TestCase):
                       self.read("commands/start-ticket.md"))
         self.assertIn("`+ SF` (silent-failure-hunter)", self.read("templates/ticket-template.md"))
         self.assertIn("`self-review`, `standard` or `high-risk`", self.read("commands/plan.md"))
+
+    def test_plan_review_brief_points_at_the_rules(self):
+        """CH-48: the plan-reviewer brief no longer restates the Files and shell rules."""
+        t = self.read("commands/plan-review.md")
+        self.assertIn('"Follow the Files and shell rules in your agent definition."', t)
+        self.assertNotIn("Pass these rules into the plan-reviewer brief", t)
+        self.assertNotIn("in a few lines (one plain command", t)
+        self.assertNotIn("docs/test-only", self.read("templates/CLAUDE-harness-section.md"))
 
     def test_no_ordinary_review_level(self):
         for folder in ("commands", "agents", "templates"):

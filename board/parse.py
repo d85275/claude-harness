@@ -138,11 +138,6 @@ def fence_step(line, open_marker):
     return open_marker, False
 
 
-def is_fence(line):
-    """Does this line open a code fence when none is open? Kept for callers that only toggle."""
-    return fence_step(line, None)[1]
-
-
 def parse_tracker(path, rel, archived, problems, title_col="", extras=(), warnings=None, headers=None, stats=None,
                   strict=False):
     """Rows of the first table (outside code fences) with ID and State columns; a blank line ends a
