@@ -4,7 +4,9 @@ All notable changes to the `dev-harness` plugin. The format follows [Keep a Chan
 
 A version's date is set when the owner tags the release; until then it reads `Unreleased`. Earlier versions were not tagged; their dates are commit dates. Ticket IDs in parentheses point at [`docs/tickets/`](docs/tickets/).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-09
+
+From the 2026-12-07 audit: the guard asks or blocks whenever it cannot check (and a guard hook that cannot run blocks, on Claude Code 2.1.295+), reads more interpreter code, and stops fewer harmless commands; board git hooks survive a moved repo and hooks added later; a lighter review path; and a benchmark kit with a first plain-vs-dev-harness batch. Existing installs: run `dev-harness-board install-hooks` again to get the new git hook scripts.
 
 ### Added
 

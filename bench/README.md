@@ -2,7 +2,7 @@
 
 A small kit that runs the same tiny tasks with and without the `dev-harness` plugin and records what each run cost and what happened. It is a measuring tool, not a result: no numbers are published here.
 
-**Cost warning.** Every real run calls `claude -p` and spends money. Each run is capped by `--max-budget-usd` (default 1.00; Claude Code checks it between turns, so a run can overshoot a little) and by `--timeout` (default 900 s), so the worst case is roughly `runs x cap`; the dry run prints it. There is no `--max-turns`: it is not in `claude --help` for this version, so the kit does not use it. The runner refuses to call Claude without `--yes-spend`.
+**Cost warning.** Every real run calls `claude -p` with your normal Claude Code login. With a Claude plan (Pro, Max) that uses the plan's usage limits and bills nothing extra; with an API key or Console login it is billed per token. The `cost USD` figures are Claude Code's estimate at API prices either way. Each run is capped by `--max-budget-usd` (default 1.00; Claude Code checks it between turns, so a run can overshoot a little) and by `--timeout` (default 900 s), so the worst case is roughly `runs x cap`; the dry run prints it. There is no `--max-turns`: it is not in `claude --help` for this version, so the kit does not use it. The runner refuses to call Claude without `--yes-spend`.
 
 ## Run it
 
