@@ -212,7 +212,9 @@ class InterpreterStarTests(GuardTestCase):
                     "ask")
 
     def test_star_glued_word_matching_a_project_pattern_still_asks(self):
-        self.config(protectedConfigs=["NEWS.md"])
+        # `**New**` matches `News.md` in the same letter case, so this holds on case-sensitive
+        # Linux too (`NEWS.md` matched only where letter case is folded, macOS).
+        self.config(protectedConfigs=["News.md"])
         self.expect(["python3 -c \"s.index('**New**')\"", HEREDOC], "ask")
 
     def test_shell_star_in_a_folder_with_a_protected_file_asks(self):

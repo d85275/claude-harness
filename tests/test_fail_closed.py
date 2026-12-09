@@ -148,7 +148,9 @@ class CrashTests(TempProject):
     def test_a_crash_in_the_notification_hook_only_warns(self):
         got, answer, _, _ = guard("notify", {"message": "hi", "cwd": 5}, env=self.env)
         self.assertEqual(got, "allow")
-        self.assertIn("hook crashed", answer["systemMessage"])
+        # The bad cwd is reported either way: on macOS a later step also crashes ("hook
+        # crashed"); on Linux only the config loader's warning names it. Never an ask or block.
+        self.assertIn("not int", answer["systemMessage"])
         self.assertNotIn("hookSpecificOutput", answer)
 
 
