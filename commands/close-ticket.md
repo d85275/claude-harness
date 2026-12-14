@@ -21,11 +21,11 @@ Run the state and board steps below only when `dev-harness-board status` exits 0
 
 ## 2. Integrate
 
-`git cherry-pick <sha>` on the integration branch. If the only conflicts are this ticket's own tracker row and Status line (parallel tickets touch adjacent rows), (opted-in projects only) take the integration-branch side (`git checkout --ours <tracker> <ticket file>`, `git add`, `git cherry-pick --continue`); step 4 sets Done anyway. On conflict in handoff/evidence docs, merge both sides' entries; on any other conflict, stop and report.
+`git cherry-pick <sha>` on the integration branch. If the only conflicts are this ticket's own tracker row and Status line (parallel tickets touch adjacent rows), (opted-in projects only) take the integration-branch side (`git checkout --ours <tracker> <ticket file>`, `git add`, `git cherry-pick --continue`); step 4 sets Done anyway. On conflict in handoff/evidence docs, or in the CHANGELOG's Unreleased section (parallel tickets each add an entry), merge both sides' entries (in the CHANGELOG: keep both, newest first, no conflict markers left); on any other conflict, stop and report.
 
 ## 3. Integrated check
 
-Run the smallest check that proves the ticket on the integration branch (the project's focused tests plus static checks). Fresh result path. If it fails, stop; keep the worktree.
+Run the smallest check that proves the ticket on the integration branch (the project's focused tests plus static checks). Fresh result path. If it fails, stop; keep the worktree. The cherry-picked commit is already on the integration branch: say so in the report, with its SHA and the failing output, and leave the choice to the owner (`git revert <sha>`, or a fix forward). Never reset the integration branch.
 
 ## 4. Ticket state - docs close commit on the integration branch
 

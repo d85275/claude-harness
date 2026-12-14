@@ -56,4 +56,4 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-48](CH-48.md) | Small cleanups left by CH-38 to CH-43 | self-review | Done        | 77addb6 | Owner go-ahead 2026-12-08 |
 | [CH-49](CH-49.md) | A first benchmark batch: plain Claude Code vs dev-harness | standard | Done    |  | Owner request 2026-12-08; rescoped 2026-12-08 (FreeHand deferred: no key) |
 | [CH-50](CH-50.md) | Test `onFailure` against older Claude Code, then decide | high-risk | Done        | 3774f96 | Owner request 2026-12-08 |
-| [CH-51](CH-51.md) | Small loop fixes from the 2026-12-14 review | self-review | Planned |  | Owner go-ahead 2026-12-14 |
+| [CH-51](CH-51.md) | Small loop fixes from the 2026-12-14 review | self-review | In review   |  | Owner go-ahead 2026-12-14 |

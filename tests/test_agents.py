@@ -356,5 +356,41 @@ class LightReviewTextTest(unittest.TestCase):
         self.assertNotIn("rdinary", self.read("docs/agents.md"))
 
 
+class LoopFixesTextTest(unittest.TestCase):
+    """CH-51: a stop rule for a check that keeps failing, recovery after a failed integrated
+    check, parallel CHANGELOG entries at close, and one round-limit rule."""
+
+    def read(self, rel):
+        with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+            return f.read()
+
+    def test_implementers_stop_after_three_attempts(self):
+        for rel in ("agents/implementer.md", "agents/implementer-advanced.md"):
+            with self.subTest(rel=rel):
+                t = self.read(rel)
+                self.assertIn("still fails after three different attempts", t)
+                self.assertIn("stop and report what you tried and the last output", t)
+
+    def test_close_ticket_reports_a_failed_integrated_check(self):
+        t = self.read("commands/close-ticket.md")
+        self.assertIn("already on the integration branch", t)
+        self.assertIn("`git revert <sha>`, or a fix forward", t)
+        self.assertIn("Never reset the integration branch", t)
+
+    def test_close_ticket_keeps_both_changelog_entries(self):
+        t = self.read("commands/close-ticket.md")
+        self.assertIn("the CHANGELOG's Unreleased section", t)
+        self.assertIn("keep both, newest first", t)
+
+    def test_review_round_limit_follows_the_ticket(self):
+        t = self.read("commands/review.md")
+        self.assertIn("the ticket's own limit when its Done criteria set one", t)
+        self.assertIn("otherwise 3", t)
+        self.assertNotIn("**Round limit: 3.**", t)
+
+    def test_agents_doc_does_not_call_the_paragraph_short(self):
+        self.assertNotIn("one short **Files and shell** paragraph", self.read("docs/agents.md"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -22,6 +22,7 @@ You implement one high-risk ticket. You did not plan it and you will not review 
 - Do only the stated scope. Record anything else you discover as a follow-up instead of fixing it.
 - Never push, open PRs, deploy, run data-migration/uploader/reset tools against shared or production systems, touch signing/store consoles, or print credential files — unless the brief says the owner approved that exact action in the current conversation.
 - When a requirement has more than one materially different reading, stop and report the choice instead of guessing.
+- When the same check still fails after three different attempts to fix it, stop and report what you tried and the last output, instead of trying more variations.
 - Prefer the project's focused test commands while iterating; run the complete suite once at the end if the project's Harness section or the ticket asks for it.
 - **Fresh evidence only.** Write each test run to a new result path. If a build cache is shared with another agent, or may hold an older binary, use a dedicated clean cache for evidence runs. After a UI/screenshot run, open the attachments and confirm they show your change.
 - **Parallel runs.** If the brief says another ticket is running, use your own build cache and devices, and never run machine-wide resets (e.g. `xcrun simctl shutdown all`, `xcrun simctl --set testing delete all`, killing all emulators).
