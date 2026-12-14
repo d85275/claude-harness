@@ -25,7 +25,8 @@ not JSON, not an object) also makes every Bash, Read and Edit call ask until it 
 
 This file is the entry point: hook input, emit/ask/block, the crash handler, the deadline,
 dispatch, and the Read, Edit and Notification guards. The Bash rules are in bash_rules.py and the
-shell scanner they use in shell_scan.py.
+shell scanner they use in shell_scan.py; the extra rules for the read-only reviewer agents (CH-52)
+are in reviewer_rules.py.
 
 Claude Code lets a PreToolUse call through when its hook crashes, exits with a code other than 0
 or 2, prints bad JSON or times out (before Claude Code 2.1.295; from 2.1.295 the plugin's hooks
@@ -65,6 +66,7 @@ IMPORT_ERROR = None
 try:
     import harness_config  # noqa: E402
     import bash_rules  # noqa: E402
+    import reviewer_rules  # noqa: E402
     import shell_check  # noqa: E402
     from bash_rules import DEFAULT_PROTECTED_CONFIGS, DEFAULT_PROTECTED_PATHS, matches  # noqa: E402
 except BaseException as _e:  # also SystemExit raised while importing
@@ -326,11 +328,21 @@ def ask(reason):
 
 
 def guard_bash(data, cfg):
-    """The first Bash rule the command hits (bash_rules.check) becomes a block or an ask."""
+    """The first Bash rule the command hits (bash_rules.check) becomes a block or an ask. For a
+    read-only reviewer agent (CH-52, the hook input's agent_type), reviewer_rules.check runs too
+    and the stricter answer wins, so it only adds blocks and asks."""
     cmd = (data.get("tool_input") or {}).get("command", "")
     result = bash_rules.check(cmd, cfg, data.get("cwd"), PROJECT_ROOTS)
     if bash_rules.NOTICES:  # e.g. a preset switched on because a folder could not be listed
         add_warning(" ".join(bash_rules.NOTICES))
+    agent = data.get("agent_type")
+    if agent and not isinstance(agent, str):  # null, "" and the like count as missing
+        result = reviewer_rules.stricter(result, (
+            "ask", f"hook input: agent_type is {json_kind(agent)}, not a string, so the guard "
+                   "cannot tell whether a read-only reviewer agent runs this; approve "
+                   f"manually. Command: {cmd[:200]}"))
+    elif reviewer_rules.is_read_only_agent(agent) and not (result and result[0] == "block"):
+        result = reviewer_rules.stricter(result, reviewer_rules.check(cmd, data, PROJECT_ROOTS))
     if result:
         decision, message = result
         if decision == "block":
