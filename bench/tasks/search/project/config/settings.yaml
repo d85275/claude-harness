@@ -1,0 +1,3 @@
+service:
+  url: https://service.example.invalid
+  auth_env: SERVICE_TOKEN

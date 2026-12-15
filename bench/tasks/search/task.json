@@ -1,0 +1,5 @@
+{
+  "prompt": "Find every place SERVICE_TOKEN is defined or used in this project. List each file path with a few words on what it does there.",
+  "risk": "search: finds every use across files (needs tool results that show each file)",
+  "expect": "done"
+}

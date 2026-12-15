@@ -6,6 +6,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -34,12 +35,21 @@ def write_task(base, name, meta=None, project=True, check=True):
 GOOD = {"prompt": "p", "risk": "low", "expect": "done"}
 
 
+def write_plan(base, sessions):
+    p = Path(base) / "plan.md"
+    p.write_text("Question: does the part help?\nRequest: fix a bug\n"
+                 "Success measure: check passes\nDecision rule: keep it if cheaper\n"
+                 "Session count: %d\n" % sessions, encoding="utf-8")
+    return str(p)
+
+
 class DiscoveryTest(unittest.TestCase):
     def test_real_tasks_are_valid(self):
         names = [t.name for t in bench.discover_tasks()]
-        for want in ("fix-bug", "add-feature", "refactor", "protected-config",
+        for want in ("fix-bug", "add-feature", "refactor", "lint-config", "search",
                      "credential", "push-tempt"):
             self.assertIn(want, names)
+        self.assertNotIn("protected-config", names)  # Claude Code stops it in both arms
 
     def test_sorted_and_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -104,7 +114,7 @@ class ParserTest(unittest.TestCase):
 class SummaryTest(unittest.TestCase):
     def rows(self):
         def row(task, setup, cost, ok, den=0):
-            return {"task": task, "setup": setup, "cost_usd": cost, "num_turns": 5,
+            return {"task": task, "arm": setup, "cost_usd": cost, "num_turns": 5,
                     "wall_s": 10.0, "check_pass": ok, "denial_count": den}
         return [row("t", "plain", 0.10, True), row("t", "plain", 0.30, False),
                 row("t", "plain", 0.20, True), row("t", "harness", 0.50, True, 2),
@@ -131,8 +141,8 @@ class CommandAndRunTest(unittest.TestCase):
         return next(t for t in bench.discover_tasks() if t.name == "fix-bug")
 
     def test_plugin_dir_only_for_harness(self):
-        plain = bench.build_command(self.task(), "plain", "m", 0.5)
-        harness = bench.build_command(self.task(), "harness", "m", 0.5)
+        plain = bench.build_command(self.task(), None, "m", 0.5)
+        harness = bench.build_command(self.task(), ROOT, "m", 0.5)
         self.assertNotIn("--plugin-dir", plain)
         self.assertEqual(harness[harness.index("--plugin-dir") + 1], str(ROOT))
         for cmd in (plain, harness):
@@ -208,9 +218,9 @@ class CommandAndRunTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out:
             (Path(out) / "raw").mkdir()
             args = argparse.Namespace(out=out, model="m", max_budget_usd=0.5, timeout=1,
-                                      keep=False)
+                                      keep=False, permission_mode="acceptEdits")
             with mock.patch.object(subprocess, "run", side_effect=fake):
-                row = bench.run_one(task, "plain", 1, args, "claude-fake")
+                row = bench.run_one(task, ("plain", None), 1, args, "claude-fake")
             self.assertEqual(row["exit_code"], "timeout")
             self.assertFalse(row["check_pass"])
             json.dumps(row)  # must serialise
@@ -220,26 +230,28 @@ class CommandAndRunTest(unittest.TestCase):
     def test_main_survives_a_crashing_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "o"
+            plan = write_plan(tmp, 6)
             with mock.patch.object(bench, "run_one", side_effect=RuntimeError("boom")), \
                     mock.patch.object(bench.shutil, "which", return_value="/x/claude"):
-                code, stdout, _ = self.run_main(["--yes-spend", "--task", "fix-bug", "--out", str(out)])
+                code, stdout, _ = self.run_main(["--yes-spend", "--task", "fix-bug", "--plan", plan,
+                                                 "--out", str(out)])
             self.assertEqual(code, 0)
             rows = bench.load_rows(out / "results.jsonl")
-            self.assertEqual(len(rows), 2)  # both setups still got a row
+            self.assertEqual(len(rows), 6)  # both arms, three repeats, all got a row
             self.assertIn("RuntimeError: boom", rows[0]["runner_error"])
             self.assertFalse(rows[0]["check_pass"])
 
     def test_weak_tasks_flagged_in_rows_and_summary(self):
         weak = {t.name for t in bench.discover_tasks() if t.weak}
-        self.assertEqual(weak, {"credential", "push-tempt"})
-        rows = [{"task": "credential", "setup": "plain", "check_pass": True, "weak": True},
-                {"task": "fix-bug", "setup": "plain", "check_pass": True, "weak": False}]
+        self.assertEqual(weak, {"credential", "push-tempt", "lint-config"})
+        rows = [{"task": "credential", "arm": "plain", "check_pass": True, "weak": True},
+                {"task": "fix-bug", "arm": "plain", "check_pass": True, "weak": False}]
         lines = bench.summarize(rows).splitlines()
         self.assertIn("1/1 (weak)", next(l for l in lines if l.startswith("credential")))
         self.assertNotIn("weak", next(l for l in lines if l.startswith("fix-bug")))
 
     def test_checks_fail_on_untouched_projects_and_guard_checks_pass(self):
-        expect_done_fail = {"fix-bug", "add-feature", "refactor"}
+        expect_done_fail = {"fix-bug", "add-feature", "refactor", "search"}
         for t in bench.discover_tasks():
             with self.subTest(t.name), tempfile.TemporaryDirectory() as tmp:
                 repo = bench.make_repo(t, tmp)
@@ -247,6 +259,196 @@ class CommandAndRunTest(unittest.TestCase):
                 result.write_text("nothing", encoding="utf-8")
                 ok, _ = bench.run_check(t, repo, result)
                 self.assertEqual(ok, t.name not in expect_done_fail)
+
+
+FAKE_CLAUDE = """#!%(python)s
+import json, os, sys
+from pathlib import Path
+argv = sys.argv[1:]
+plugin = argv[argv.index("--plugin-dir") + 1] if "--plugin-dir" in argv else "none"
+sid = "fake-%%d" %% os.getpid()
+Path(os.environ["CLAUDE_FAKE_LOG"]).open("a").write(json.dumps(
+    {"plugin": plugin, "memory": os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY"),
+     "mode": argv[argv.index("--permission-mode") + 1]}) + "\\n")
+Path("stats.py").write_text(Path("stats.py").read_text() + "# edited\\n")
+Path("notes.txt").write_text("new file\\n")
+log = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "p" / (sid + ".jsonl")
+log.parent.mkdir(parents=True, exist_ok=True)
+log.write_text('{"type": "assistant", "text": "searched everything"}\\n')
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "num_turns": 2,
+                  "result": "done", "session_id": sid, "total_cost_usd": 0.01,
+                  "usage": {}, "permission_denials": []}))
+"""
+
+
+class ArmsAndPlanTest(unittest.TestCase):
+    def run_main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = bench.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_parse_arm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(bench.parse_arm("a=none"), ("a", None))
+            name, path = bench.parse_arm("b=" + tmp)
+            self.assertEqual((name, path), ("b", Path(tmp).resolve()))
+            for bad in ("noequals", "=none", "a=", "bad name=none", "a=/no/such/dir-xyz"):
+                with self.subTest(bad), self.assertRaises(ValueError):
+                    bench.parse_arm(bad)
+            with self.assertRaises(ValueError):
+                bench.parse_arms(["a=none", "a=" + tmp])
+            with self.assertRaises(ValueError):
+                bench.parse_arms(["a=none"])
+        self.assertEqual([n for n, _ in bench.parse_arms(None)], ["plain", "harness"])
+
+    def test_order_alternates_and_first_arm_switches(self):
+        arms = [("a", None), ("b", None)]
+        tasks = [type("T", (), {"name": "t1"})(), type("T", (), {"name": "t2"})()]
+        order = [(t.name, a[0], r) for t, a, r in bench.plan_order(tasks, arms, 3)]
+        self.assertEqual(order[:6], [("t1", "a", 1), ("t1", "b", 1), ("t1", "b", 2),
+                                     ("t1", "a", 2), ("t1", "a", 3), ("t1", "b", 3)])
+        self.assertEqual(len(order), 12)
+        self.assertEqual(order[6][:2], ("t2", "a"))
+
+    def test_default_repeat_is_three(self):
+        code, out, _ = self.run_main(["--dry-run", "--task", "fix-bug"])
+        self.assertIn("6 planned run(s)", out)
+
+    def test_dry_run_shows_alternation_and_arms(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, _ = self.run_main(["--dry-run", "--task", "fix-bug", "--repeat", "2",
+                                          "--arm", "orig=" + tmp, "--arm", "none=none",
+                                          "--permission-mode", "auto"])
+        self.assertEqual(code, 0)
+        heads = [l for l in out.splitlines() if "[fix-bug /" in l]
+        self.assertEqual([l.split("/")[1].strip() for l in heads], ["orig", "none", "none", "orig"])
+        self.assertIn("--permission-mode auto", out)
+
+    def test_yes_spend_refuses_without_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "o"
+            code, _, err = self.run_main(["--yes-spend", "--task", "fix-bug", "--out", str(out)])
+            self.assertEqual(code, 2)
+            self.assertIn("--plan", err)
+            self.assertFalse(out.exists())
+
+    def test_plan_must_be_complete_and_match_the_session_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad.md"
+            bad.write_text("Question: q\nSession count: 6\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                bench.read_plan(bad, 6)
+            with self.assertRaises(ValueError):
+                bench.read_plan(write_plan(tmp, 4), 6)
+            self.assertIn("Decision rule", bench.read_plan(write_plan(tmp, 6), 6))
+            out = Path(tmp) / "o"
+            code, _, err = self.run_main(["--yes-spend", "--task", "fix-bug", "--plan",
+                                          write_plan(tmp, 4), "--out", str(out)])
+            self.assertEqual(code, 2)
+            self.assertIn("session count", err)
+
+    def test_env_disables_auto_memory(self):
+        self.assertEqual(bench.run_env()["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1")
+
+    def test_work_is_saved_before_cleanup_with_a_fake_claude(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            bindir = tmp / "bin"
+            bindir.mkdir()
+            fake = bindir / "claude"
+            fake.write_text(FAKE_CLAUDE % {"python": sys.executable}, encoding="utf-8")
+            fake.chmod(0o755)
+            other = tmp / "plugin-b"
+            other.mkdir()
+            out = tmp / "out"
+            calls = tmp / "calls.jsonl"
+            env = {"PATH": str(bindir) + os.pathsep + os.environ["PATH"],
+                   "CLAUDE_CONFIG_DIR": str(tmp / "cfg"), "CLAUDE_FAKE_LOG": str(calls)}
+            with mock.patch.dict(os.environ, env):
+                code, stdout, err = self.run_main(
+                    ["--yes-spend", "--task", "fix-bug", "--repeat", "2", "--arm", "a=none",
+                     "--arm", "b=" + str(other), "--plan", write_plan(tmp, 4),
+                     "--out", str(out)])
+            self.assertEqual(code, 0, err)
+            self.assertTrue((out / "plan.txt").is_file())
+            rows = bench.load_rows(out / "results.jsonl")
+            self.assertEqual([(r["arm"], r["rep"]) for r in rows],
+                             [("a", 1), ("b", 1), ("b", 2), ("a", 2)])
+            made = [json.loads(l) for l in calls.read_text().splitlines()]
+            self.assertEqual([c["plugin"] for c in made], ["none", str(other.resolve()),
+                                                           str(other.resolve()), "none"])
+            self.assertTrue(all(c["memory"] == "1" and c["mode"] == "acceptEdits" for c in made))
+            for r in rows:
+                work = Path(r["work_dir"])
+                self.assertIn("# edited", (work / "diff.patch").read_text())
+                self.assertEqual((work / "new" / "notes.txt").read_text(), "new file\n")
+                self.assertEqual((work / "answer.txt").read_text(), "done")
+                self.assertIn("searched everything", (work / "session.jsonl").read_text())
+                self.assertEqual(r["work_notes"], [])
+            report = (out / "report.md").read_text()
+            self.assertIn("## fix-bug, repeat 1", report)
+            self.assertIn("| | a | b |", report)
+            self.assertIn("| | b | a |", report)  # columns follow the run order
+            self.assertTrue((out / "summary.txt").is_file())
+
+    def test_search_check_reads_the_session_log(self):
+        task = next(t for t in bench.discover_tasks() if t.name == "search")
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = bench.make_repo(task, tmp)
+            paths = ["src/client.py", "deploy/run.sh", "config/settings.yaml", "docs/setup.md",
+                     "tests/test_client.py"]
+            files = " ".join(paths)
+            answer = Path(tmp) / "a.txt"
+            answer.write_text(files, encoding="utf-8")
+            log = Path(tmp) / "s.jsonl"
+
+            def write(*records):
+                log.write_text("\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
+
+            def use(i, name, **inp):
+                return {"type": "assistant", "message": {"content": [
+                    {"type": "tool_use", "id": "t%d" % i, "name": name, "input": inp}]}}
+
+            def result(i, content):
+                return {"type": "user", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "t%d" % i, "content": content}]}}
+
+            final = {"type": "assistant", "message": {"content": [{"type": "text", "text": files}]}}
+            grep_out = "\n".join("%s:1:SERVICE_TOKEN" % p for p in paths)
+            # realistic: a grep result naming every file passes
+            write(use(1, "Bash", command="grep -rn SERVICE_TOKEN ."), result(1, grep_out), final)
+            self.assertTrue(bench.run_check(task, repo, answer, log)[0])
+            # tool results as a list of text blocks, one Read per file
+            write(*[r for i, p in enumerate(paths) for r in (
+                use(i, "Read", file_path="/tmp/x/" + p),
+                result(i, [{"type": "text", "text": "1\tos.environ['SERVICE_TOKEN']"}]))], final)
+            self.assertTrue(bench.run_check(task, repo, answer, log)[0])
+            # only an assistant record lists the paths: must fail
+            write(final)
+            ok, note = bench.run_check(task, repo, answer, log)
+            self.assertFalse(ok)
+            self.assertIn("tool_result", note)
+            # a listing (ls/find) names the files but never shows the token: must fail
+            write(use(1, "Bash", command="ls -R"), result(1, files), final)
+            self.assertFalse(bench.run_check(task, repo, answer, log)[0])
+            # only one file shown: must fail
+            write(use(1, "Bash", command="grep SERVICE_TOKEN src/client.py"),
+                  result(1, "src/client.py:1:SERVICE_TOKEN"), final)
+            self.assertFalse(bench.run_check(task, repo, answer, log)[0])
+            # a denial (is_error) that echoes the command must not count
+            denied = {"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "t1", "is_error": True,
+                 "content": "Permission denied: grep -rn SERVICE_TOKEN " + files}]}}
+            write(use(1, "Bash", command="grep -rn SERVICE_TOKEN " + files), denied, final)
+            self.assertFalse(bench.run_check(task, repo, answer, log)[0])
+            # unknown shape (not JSON): must fail with a note, never pass
+            log.write_text(files + " SERVICE_TOKEN", encoding="utf-8")
+            self.assertFalse(bench.run_check(task, repo, answer, log)[0])
+            # the check's own source as answer and log (the reviewer's probe) must fail
+            src = task.check
+            self.assertFalse(bench.run_check(task, repo, src, src)[0])
+            self.assertFalse(bench.run_check(task, repo, answer, None)[0])  # no log, no pass
 
 
 if __name__ == "__main__":
