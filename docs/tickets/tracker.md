@@ -59,4 +59,4 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-51](CH-51.md) | Small loop fixes from the 2026-12-14 review | self-review | Done        | a30e160 | Owner go-ahead 2026-12-14 |
 | [CH-52](CH-52.md) | The guard keeps the reviewer agents read-only | high-risk | Done        | 36b2c2f | Owner decision 2026-12-14 |
 | [CH-53](CH-53.md) | The guard checks the Grep tool for credential paths | high-risk | Done        | 820f965 | Owner decision 2026-12-14 |
-| [CH-54](CH-54.md) | /ticket-init runs only when the owner types it | self-review | In review   |  | Owner decision 2026-12-14 |
+| [CH-54](CH-54.md) | /ticket-init runs only when the owner types it | self-review | Done        | dd45d78 | Owner decision 2026-12-14 |
