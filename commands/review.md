@@ -18,7 +18,13 @@ Run the state and board steps below only when `dev-harness-board status` exits 0
    - error handling, offline, sync, retry, or recovery changes -> also `silent-failure-hunter`.
    Run independent reviewers in parallel.
    For `high-risk-reviewer`, run `dev-harness-config get highRiskReviewerModel` (configs merge; do not parse `harness.json` yourself) and pass its output (`opus` or `fable`) as the Agent tool's `model` parameter. If the command is missing or exits non-zero, still pass the printed value if there is one, otherwise pass nothing (the agent's own `opus` applies), and tell the owner the stderr text.
-4. Brief each reviewer with: worktree path, commit range, ticket/spec reference, where the evidence lives, and specific questions raised by the report (unfixed follow-ups, claims you doubt). Tell them about any other running ticket (no machine-wide resets), and add one line: "Follow the Files and shell rules in your agent definition."
+4. Before you start the reviewers, record `git -C <absolute worktree path> rev-parse HEAD` and `git -C <absolute worktree path> status --porcelain`. Brief each reviewer with:
+   - the worktree path, commit range and ticket/spec reference;
+   - where the evidence lives;
+   - specific questions raised by the report (unfixed follow-ups, claims you doubt).
+
+   Tell them about any other running ticket (no machine-wide resets), and add one line: "Follow the Files and shell rules in your agent definition."
+   4a. **The worktree is unchanged.** When the reviewers finish, run both commands again. If either output differs, stop and tell the owner which commit or paths changed. Don't act on the verdict until the difference is explained. Never reset, clean or restore the worktree yourself. Reviewers are read-only, and the guard does not see every write (test runs, interpreter code).
 5. On `CHANGES REQUIRED`: run `dev-harness-board set-state <ID> Fixing --root <absolute worktree path>`, then send the findings (with file:line and the suggested fix) back to the same implementer. It amends its one commit (never a second commit) and sets the state back to In review before amending. When the amended commit is back, start the next round at step 2. Items that need an owner decision go to the owner, batched.
 6. **Round limit:** the ticket's own limit when its Done criteria set one ("Review rounds: at most N"), otherwise 3. After that many `CHANGES REQUIRED` on the same ticket, stop and escalate to the owner with the open findings instead of looping.
 7. Small, mechanical follow-up fixes after an approving round may be verified by the coordinator directly (read the diff, rerun the focused test) instead of another full review.

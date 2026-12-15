@@ -6,10 +6,11 @@ A version's date is set when the owner tags the release; until then it reads `Un
 
 ## [Unreleased]
 
-Docs and prompts now match current Claude Code, and the credential rule sees every grep spelling and notebook edits. Run `/sync` in a project to see whether its Harness section still has the old **Files and shell** line.
+Docs and prompts now match current Claude Code, the credential rule sees more grep spellings and notebook edits, and `/review` checks that reviewers left the worktree unchanged. Run `/sync` in a project to see whether its Harness section still has the old **Files and shell** line.
 
 ### Changed
 
+- **`/review` checks that the reviewers left the worktree unchanged.** It records the worktree's `HEAD` and `git status --porcelain` before the reviewers start and compares them after. On a difference it stops and reports to you, and never resets the worktree itself. This catches the reviewer writes the guard cannot see (test runs, interpreter code). (CH-57)
 - **No Grep or Glob tool is assumed.** On macOS, Linux and WSL, Claude Code leaves Grep and Glob out of the default tool set and Claude searches with `grep` and `find` through Bash. The **Files and shell** line (the Harness section template, `/sync`'s offered line, this repo's `CLAUDE.md`) and the agents now say: read with Read, search with `grep` or `find` as one plain Bash command, edit with Edit and Write. The four read-only agents list `tools: Read, Bash`. The Grep guard stays for the cases where the tool exists (Windows, `--tools`, a subagent without Bash, Code Mode). (CH-55)
 - **Credential reads: what is and is not blocked.** The README and `docs/guards.md` say a direct read is blocked and a recursive search (`grep -rn TOKEN .`) is not seen; Claude Code's own deny rules miss it too. `/ticket-init` prints a sandbox `denyRead` snippet (with matching `Read` deny rules) for `.env` and key files, for you to copy into the project's `.claude/settings.json` or `.claude/settings.local.json`, not your user settings, with a note on what turning the sandbox on changes. (CH-55)
 - **Full command names.** The README Quickstart, the Harness template and CONTRIBUTING use `/dev-harness:plan` and `/dev-harness:review`, since Claude Code has built-in `/plan` and `/review`. The command files keep their names. (CH-55)

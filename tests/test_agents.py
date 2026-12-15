@@ -397,6 +397,17 @@ class LoopFixesTextTest(unittest.TestCase):
     def test_agents_doc_does_not_call_the_paragraph_short(self):
         self.assertNotIn("one short **Files and shell** paragraph", self.read("docs/agents.md"))
 
+    def test_review_checks_the_worktree_is_unchanged(self):
+        # CH-57: the guard cannot see every reviewer write, so /review compares the worktree.
+        t = self.read("commands/review.md")
+        self.assertIn("Before you start the reviewers, record `git -C <absolute worktree path> rev-parse HEAD`"
+                      " and `git -C <absolute worktree path> status --porcelain`", t)
+        self.assertIn("When the reviewers finish, run both commands again", t)
+        self.assertIn("Don't act on the verdict until the difference is explained", t)
+        self.assertIn("Never reset, clean or restore the worktree yourself", t)
+        self.assertLess(t.index("Before you start the reviewers"), t.index("5. On `CHANGES REQUIRED`"))
+        self.assertIn("compares them after", self.read("docs/agents.md"))
+
 
 class CurrentClaudeCodeTextTest(unittest.TestCase):
     """CH-55: prompts and docs match current Claude Code (no default Grep/Glob tools, built-in
