@@ -57,6 +57,6 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-49](CH-49.md) | A first benchmark batch: plain Claude Code vs dev-harness | standard | Done    |  | Owner request 2026-12-08; rescoped 2026-12-08 (FreeHand deferred: no key) |
 | [CH-50](CH-50.md) | Test `onFailure` against older Claude Code, then decide | high-risk | Done        | 3774f96 | Owner request 2026-12-08 |
 | [CH-51](CH-51.md) | Small loop fixes from the 2026-12-14 review | self-review | Done        | a30e160 | Owner go-ahead 2026-12-14 |
-| [CH-52](CH-52.md) | The guard keeps the reviewer agents read-only | high-risk | In review   |  | Owner decision 2026-12-14 |
+| [CH-52](CH-52.md) | The guard keeps the reviewer agents read-only | high-risk | Done        | 36b2c2f | Owner decision 2026-12-14 |
 | [CH-53](CH-53.md) | The guard checks the Grep tool for credential paths | high-risk | Planned |  | Owner decision 2026-12-14 |
 | [CH-54](CH-54.md) | /ticket-init runs only when the owner types it | self-review | Planned |  | Owner decision 2026-12-14 |
