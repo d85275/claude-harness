@@ -536,7 +536,7 @@ class HooksJsonTests(unittest.TestCase):
 
     def test_guard_hooks_and_timeouts(self):
         matchers = [e["matcher"] for e in self.hooks["PreToolUse"]]
-        self.assertEqual(matchers, ["Bash", "Read", "Edit|Write|MultiEdit"])
+        self.assertEqual(matchers, ["Bash", "Read", "Grep", "Edit|Write|MultiEdit"])  # CH-53
         for event in ("PreToolUse", "Notification"):
             for hook in self.handlers(event):
                 with self.subTest(event=event, command=hook["command"]):

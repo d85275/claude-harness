@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """dev-harness safety hooks.
 
-Usage (from hooks.json): guard.py bash|read|edit|notify  < hook-input-json
+Usage (from hooks.json): guard.py bash|read|grep|edit|notify  < hook-input-json
 
 Exit 0 = allow, exit 2 = block (stderr is shown to Claude). For "ask", print a
 PreToolUse JSON decision on stdout so the owner is prompted.
@@ -21,10 +21,11 @@ pushPolicy covers git push and GitHub publishing only: "ask" (default) prompts t
 cloud commands and askCommands always ask.
 All keys and defaults: hooks/scripts/harness_config.py. A malformed file or an unknown key
 is reported on stderr; built-in rules still apply. A file that cannot be used at all (unreadable,
-not JSON, not an object) also makes every Bash, Read and Edit call ask until it is fixed (CH-44).
+not JSON, not an object) also makes every Bash, Read, Grep and Edit call ask until it is fixed
+(CH-44).
 
 This file is the entry point: hook input, emit/ask/block, the crash handler, the deadline,
-dispatch, and the Read, Edit and Notification guards. The Bash rules are in bash_rules.py and the
+dispatch, and the Read, Grep, Edit and Notification guards. The Bash rules are in bash_rules.py and the
 shell scanner they use in shell_scan.py; the extra rules for the read-only reviewer agents (CH-52)
 are in reviewer_rules.py.
 
@@ -42,11 +43,16 @@ an object, or a command / file_path present but not a string, asks; the Read gua
 built-in credential paths before the project config loads; a Write over a file that is not a
 regular file asks without reading it; an unusable harness.json asks (above); and letter case
 also folds when a probe finds the project folder's file system ignores it (macOS always folds).
+
+CH-53: the Grep tool ("grep" mode) is a guarded mode too. Its `path` gets the Read guard's
+decision (the same credential patterns and protectedPaths, built-in ones before the config loads);
+its `glob` blocks when it names credential files (grep_glob_hit). A folder search passes.
 """
 import time
 
 START = time.monotonic()  # the overall deadline counts from here
 
+import fnmatch  # noqa: E402
 import hashlib  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
@@ -72,7 +78,7 @@ try:
 except BaseException as _e:  # also SystemExit raised while importing
     IMPORT_ERROR = f"{type(_e).__name__}: {_e}"
 
-GUARDED = ("bash", "read", "edit")  # PreToolUse modes: when the guard cannot check, they ask
+GUARDED = ("bash", "read", "grep", "edit")  # PreToolUse modes: they ask when it cannot check
 WATCHDOG_GRACE = 0.5  # the watchdog fires this long after the deadline, so a step cut short by
 #                       the deadline can still give its own reason first
 # Held by whoever prints the answer (never released): the main thread's emit/block/crash output
@@ -114,7 +120,9 @@ DATA = {}
 CFG = None  # None until the config is loaded
 UNUSABLE_CONFIG = []  # errors of harness.json files that could not be used at all (CH-44)
 BAD_CWD = None  # what is wrong with the hook input's cwd (CH-45, cwd_problem)
-INPUT_FIELDS = {"bash": "command", "read": "file_path", "edit": "file_path"}  # per guarded mode
+# The string fields of tool_input each guarded mode reads (Grep: hooks.md, PreToolUse input).
+INPUT_FIELDS = {"bash": ("command",), "read": ("file_path",), "grep": ("path", "glob"),
+                "edit": ("file_path",)}
 
 
 def add_warning(text):
@@ -160,10 +168,10 @@ def input_problem(data, mode):
     tool_input = data["tool_input"]
     if not isinstance(tool_input, dict):
         return f"hook input: tool_input is {json_kind(tool_input)}, not an object"
-    field = INPUT_FIELDS[mode]
-    if field in tool_input and not isinstance(tool_input[field], str):
-        return (f"hook input: tool_input.{field} is {json_kind(tool_input[field])}, "
-                "not a string")
+    for field in INPUT_FIELDS[mode]:
+        if field in tool_input and not isinstance(tool_input[field], str):
+            return (f"hook input: tool_input.{field} is {json_kind(tool_input[field])}, "
+                    "not a string")
     # CH-45: an `edits` that is not a list hid a Write's content from the weakening check.
     if mode == "edit" and "edits" in tool_input and not isinstance(tool_input["edits"], list):
         return f"hook input: tool_input.edits is {json_kind(tool_input['edits'])}, not an array"
@@ -312,8 +320,8 @@ def block(msg):
 
 def unusable_config_text():
     return ("harness.json cannot be used, so its project rules are NOT active: "
-            + "; ".join(UNUSABLE_CONFIG) + ". Every Bash, Read and Edit call asks until it is "
-            "fixed.")
+            + "; ".join(UNUSABLE_CONFIG) + ". Every Bash, Read, Grep and Edit call asks until it "
+            "is fixed.")
 
 
 def ask(reason):
@@ -364,6 +372,198 @@ def guard_read(data, cfg):
     protected = DEFAULT_PROTECTED_PATHS + cfg.get("protectedPaths", [])
     if matches(path, protected, data.get("cwd"), PROJECT_ROOTS):
         block(f"Reading protected credential file blocked: {path}")
+
+
+# --- CH-53: the Grep tool ----------------------------------------------------------------------
+# Grep shows file contents. Its `path` (a file or a folder) gets the Read guard's decision, by
+# path shape, as Read does: a folder whose own name is a credential pattern blocks too. A folder
+# search with no glob passes, though Grep skips gitignored files only inside a git repository
+# (`~/.ssh` is searched in full). A glob overrides .gitignore and the hidden-file rule (ripgrep
+# --glob), so every glob is checked (grep_glob_hit): one that names a protected pattern
+# (`*.pem`, `keys/*` for `keys/**`) or a literal credential name (`.env*`, `id_*`, `prod.*` for
+# `config/prod.yaml`) blocks; one that also matches a plain name (`*`, `.*`, `*.json`), or only
+# a credential name made up from a wildcard pattern (`*.p*` for `*.pem`), asks.
+GLOB_PLAIN_NAMES = ("x", ".x", "x.x", "x.txt")
+# Credential names that no protected pattern spells out (`**/.env.*` stands for them).
+GLOB_ENV_SAMPLES = (".env.local", ".env.production", ".env.development", ".env.test",
+                    ".env.staging", ".env.stage", ".env.prod", ".env.dev", ".env.qa", ".env.ci",
+                    ".env.preview")
+GLOB_BLOCK_LITERALS = 3  # fewer non-wildcard characters (`*.e*`): ask rather than block
+GLOB_CAP = 1024  # longer globs ask
+GLOB_ALTERNATIVES_CAP = 256  # {a,b} alternatives after expansion; more ask
+
+
+def glob_names(glob):
+    """The file-name part (after the last `/`) of each alternative of a ripgrep glob, in fnmatch
+    syntax: {a,b} expanded, a backslash escape as a literal, [^...] as [!...]. ValueError when
+    the guard cannot read it: too long, an unclosed [ or {, a / inside one, a trailing
+    backslash, or more than GLOB_ALTERNATIVES_CAP alternatives."""
+    if len(glob) > GLOB_CAP:
+        raise ValueError(f"longer than {GLOB_CAP} characters")
+    alts, stack, i = [""], [], 0  # stack: (alternatives before the {, those finished inside)
+    while i < len(glob):
+        c, piece = glob[i], None
+        if c == "\\":
+            if i + 1 == len(glob):
+                raise ValueError("it ends with a backslash")
+            i += 1
+            piece = f"[{glob[i]}]" if glob[i] in "*?[" else glob[i]
+        elif c == "[":
+            j = i + 1 + (glob[i + 1:i + 2] in ("!", "^"))
+            end = glob.find("]", j + 1)  # a ] right after [ or [! is part of the class
+            if end < 0 or "/" in glob[i:end]:
+                raise ValueError("an unclosed [ or a / inside [...]")
+            piece = "[" + ("!" if j > i + 1 else "") + glob[j:end] + "]"
+            i = end
+        elif c == "/":
+            if stack:
+                raise ValueError("a / inside {...}")
+            alts = [""]  # only the file-name part is compared with credential names
+        elif c == "{":
+            stack.append((alts, []))
+            alts = [""]
+        elif c == "," and stack:
+            stack[-1][1].extend(alts)
+            alts = [""]
+        elif c == "}" and stack:
+            before, inside = stack.pop()
+            inside += alts
+            if len(before) * len(inside) > GLOB_ALTERNATIVES_CAP:
+                raise ValueError(f"more than {GLOB_ALTERNATIVES_CAP} {{a,b}} alternatives")
+            alts = [b + a for b in before for a in inside]
+        else:
+            piece = c
+        if piece is not None:
+            alts = [a + piece for a in alts]
+        i += 1
+    if stack:
+        raise ValueError("an unclosed {")
+    return set(alts)
+
+
+def glob_pieces(glob):
+    """The globs ripgrep gets for Grep's `glob`, as Claude Code 2.1.326 splits it (JavaScript
+    `split(/\\s+/)`, whose \\s also takes U+FEFF; a piece with both { and } kept whole, any other
+    split at commas), plus the whole glob, its plain whitespace pieces and its pieces between
+    commas outside {...}: more pieces can only add checks."""
+    pieces, depth, start = [glob, *glob.split()], 0, 0
+    for i, c in enumerate(glob):
+        depth += (c == "{") - (c == "}" and depth > 0)
+        if c == "," and depth == 0:
+            pieces.append(glob[start:i])
+            start = i + 1
+    pieces.append(glob[start:])
+    for piece in re.split(r"[\s" + chr(0xFEFF) + "]+", glob):
+        pieces += [piece] if "{" in piece and "}" in piece else piece.split(",")
+    return [p for p in dict.fromkeys(pieces) if p.strip()]
+
+
+def credential_samples(protected):
+    """(name, literal) for each credential file name the glob check compares: each protected
+    pattern's last part with its folder part dropped (`rg -g prod.yaml` matches at any depth),
+    * and ? as `x` (literal: it had none), again with * as nothing (`service-account.json`, so
+    `service-account*` asks; never literal), and GLOB_ENV_SAMPLES. A last part that is all
+    wildcards (`keys/**`), or that its sample does not match (`[ab].key`), gives none."""
+    samples = [(s, True) for s in GLOB_ENV_SAMPLES]
+    for pattern in protected:
+        last = pattern.rsplit("/", 1)[-1]
+        if not last.strip("*?"):
+            continue
+        for sample in dict.fromkeys((re.sub(r"[*?]+", "x", last),
+                                     re.sub(r"\?", "x", re.sub(r"\*+", "", last)))):
+            if (fnmatch.fnmatchcase(sample, last)
+                    and not sample.endswith(bash_rules.TEMPLATE_SUFFIXES)):
+                samples.append((sample, sample == last))
+    return samples
+
+
+def literal_length(name):
+    """The non-wildcard characters of an fnmatch pattern (not * or ?), a [...] class counting
+    as one."""
+    return len(re.sub(r"[*?]", "", re.sub(r"\[!?\]?[^\]]*\]", "c", name)))
+
+
+def glob_name_decision(name, samples):
+    """("block" | "ask", credential name) for one file-name alternative of a Grep glob, or None.
+    Block when it matches a literal credential name, no plain name (GLOB_PLAIN_NAMES, or the
+    credential name's extension with a plain stem: `*.yaml` for `prod.yaml`) and has at least
+    GLOB_BLOCK_LITERALS non-wildcard characters; ask for any other credential name it matches."""
+    fold = shell_check.CASE_INSENSITIVE
+
+    def hits(candidate):
+        return (fnmatch.fnmatchcase(candidate.lower(), name.lower()) if fold
+                else fnmatch.fnmatchcase(candidate, name))
+    found = None
+    for sample, literal in samples:
+        if not hits(sample):
+            continue
+        plain = GLOB_PLAIN_NAMES + ("x" + os.path.splitext(sample)[1],)
+        if (literal and literal_length(name) >= GLOB_BLOCK_LITERALS
+                and not any(hits(p) for p in plain)):
+            return "block", sample
+        found = found or ("ask", sample)
+    return found
+
+
+def grep_glob_decision(glob, path, protected, cwd, roots):
+    """("block" | "ask", what it hits) for a Grep glob, or None. A piece, or a file-name
+    alternative of one, that hits a protected pattern as a path blocks; then glob_name_decision.
+    ValueError when nothing blocks or asks and glob_names could not read a piece."""
+    problem, found, samples = None, None, credential_samples(protected)
+    for piece in glob_pieces(glob):
+        for literal in (piece, os.path.join(path, piece) if path else None):
+            if literal and matches(literal, protected, cwd, roots):
+                return "block", literal
+        try:
+            names = glob_names(piece)
+        except ValueError as e:
+            problem = problem or e
+            continue
+        for name in names:
+            if matches(name, protected, "/", ()):
+                return "block", name
+            decision = glob_name_decision(name, samples)
+            if decision and decision[0] == "block":
+                return decision
+            found = found or decision
+    if found:
+        return found
+    if problem:
+        raise problem
+    return None
+
+
+def check_grep(data, protected, roots, builtin=False):
+    """builtin: only blocks (guard_grep asks after the project's own paths had their say)."""
+    tool_input = data.get("tool_input") or {}
+    path, glob, cwd = tool_input.get("path", ""), tool_input.get("glob", ""), data.get("cwd")
+    if matches(path, protected, cwd, roots):
+        block(f"Searching a protected credential file with Grep blocked: {path}")
+    if not glob:
+        return
+    try:
+        decision = grep_glob_decision(glob, path, protected, cwd, roots)
+    except ValueError as e:
+        if not builtin:
+            ask(f"The Grep glob {glob[:200]!r} could not be checked for credential files ({e}). "
+                "Approve it manually, or search with a simpler glob.")
+        return
+    if decision and decision[0] == "block":
+        block(f"Grep glob {glob[:200]!r} would search protected credential files "
+              f"({decision[1]}). Report paths only; never print credential contents.")
+    if decision and not builtin:
+        ask(f"Grep glob {glob[:200]!r} can reach protected credential files (such as "
+            f"{decision[1]}), and a glob makes Grep search gitignored and hidden files too. "
+            "Approve only if no credential file is in the searched folder.")
+
+
+def guard_grep_builtin(data):
+    """The built-in credential paths first, as guard_read_builtin (CH-44)."""
+    check_grep(data, DEFAULT_PROTECTED_PATHS, (), builtin=True)
+
+
+def guard_grep(data, cfg):
+    check_grep(data, DEFAULT_PROTECTED_PATHS + cfg.get("protectedPaths", []), PROJECT_ROOTS)
 
 
 def file_kind(mode):
@@ -571,7 +771,7 @@ def guard_unavailable():
         sys.stderr.write(f"{message}\n")
     except Exception:
         pass
-    if (sys.argv[1] if len(sys.argv) > 1 else "") in ("bash", "read", "edit"):
+    if (sys.argv[1] if len(sys.argv) > 1 else "") in GUARDED:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": "ask",
             "permissionDecisionReason": f"{message}; this call was not checked. "
@@ -722,12 +922,13 @@ def run(start):
     try:
         if mode in GUARDED:
             set_case_folding(data.get("cwd"))
-        if mode == "read":  # before the config: loading it cannot turn this block into an ask
+        if mode in ("read", "grep"):  # before the config: loading it cannot turn a block to ask
             # every built-in pattern is `**/<name>`, so a bad cwd cannot change its answer
-            guard_read_builtin(dict(data, cwd=None) if bad_cwd else data)
+            {"read": guard_read_builtin, "grep": guard_grep_builtin}[mode](
+                dict(data, cwd=None) if bad_cwd else data)
         CFG = cfg = load_config(data.get("cwd"), data.get("session_id", ""))
-        {"bash": guard_bash, "read": guard_read, "edit": guard_edit, "notify": notify}.get(
-            mode, lambda d, c: None)(data, cfg)
+        {"bash": guard_bash, "read": guard_read, "grep": guard_grep, "edit": guard_edit,
+         "notify": notify}.get(mode, lambda d, c: None)(data, cfg)
     except Exception:
         if not bad_cwd:
             raise
@@ -740,7 +941,7 @@ def run(start):
             "large command), so this call was not checked in full. Approve it manually.")
     if mode in GUARDED and UNUSABLE_CONFIG:  # after the rules, so a block stays a block
         ask(unusable_config_text())
-    if mode in ("bash", "read", "edit", "notify"):  # allowed: only a config warning to show
+    if mode in GUARDED + ("notify",):  # allowed: only a config warning to show
         emit(pre_tool_use=mode != "notify")
 
 
