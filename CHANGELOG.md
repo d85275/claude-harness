@@ -4,7 +4,15 @@ All notable changes to the `dev-harness` plugin. The format follows [Keep a Chan
 
 A version's date is set when the owner tags the release; until then it reads `Unreleased`. Earlier versions were not tagged; their dates are commit dates. Ticket IDs in parentheses point at [`docs/tickets/`](docs/tickets/).
 
-## [Unreleased]
+## [1.4.0] - 2026-12-15
+
+From the 2026-12-14 review against the handbook and the Claude Code docs:
+- the guard keeps the four reviewer agents read-only in Bash;
+- it checks the Grep tool for credential paths;
+- `/ticket-init` runs only when you type it;
+- small loop fixes.
+
+Existing installs need no extra step after `/plugin update dev-harness`.
 
 ### Added
 
