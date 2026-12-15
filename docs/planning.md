@@ -51,7 +51,7 @@ The defaults sit next to the plan itself (`docs/plans/<yyyy-mm-dd>-<slug>.md`, w
 
 ## Plan review
 
-A plan with more than one task can be reviewed before any ticket exists. `/plan` offers the review, and runs it when its arguments include `--review`; `/plan-review <plan or findings path>` runs it on its own, and again after the plan is revised. The coordinator launches the `plan-reviewer` agent (a fresh agent, read-only: Read, Grep, Glob and Bash), and writes its report to `planning.reviewPath` with the Write tool, because the agent has no Write tool.
+A plan with more than one task can be reviewed before any ticket exists. `/plan` offers the review, and runs it when its arguments include `--review`; `/plan-review <plan or findings path>` runs it on its own, and again after the plan is revised. The coordinator launches the `plan-reviewer` agent (a fresh agent, read-only: Read and Bash; it searches with `grep` and `find` through Bash), and writes its report to `planning.reviewPath` with the Write tool, because the agent has no Write tool.
 
 The agent checks, in order:
 

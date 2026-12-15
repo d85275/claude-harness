@@ -32,9 +32,9 @@ Some tests create real git repositories in the temp folder. If your temp folder 
 
 This repository uses its own loop. Each change is a ticket in [`docs/tickets/`](docs/tickets/), and [`docs/tickets/tracker.md`](docs/tickets/tracker.md) is the source of truth for its state.
 
-1. **Plan.** `/plan` writes the ticket from [`TEMPLATE.md`](docs/tickets/TEMPLATE.md): scope, done criteria, allowed files and review level.
+1. **Plan.** `/dev-harness:plan` writes the ticket from [`TEMPLATE.md`](docs/tickets/TEMPLATE.md): scope, done criteria, allowed files and review level.
 2. **Implement.** `/start-ticket` starts an implementer in its own worktree, `.worktrees/<id-lowercase>` on `feature/<id-lowercase>`. The work ends as exactly one commit, `<type>: <id> <summary>` (for example `feat: ch-03 push policy`), with the commands and results recorded in the ticket file.
-3. **Review.** `/review` sends the commit to an independent reviewer; changes that weaken or bypass a guard, git hooks, and releases go to the high-risk reviewer. Fixes amend the same commit.
+3. **Review.** `/dev-harness:review` sends the commit to an independent reviewer; changes that weaken or bypass a guard, git hooks, and releases go to the high-risk reviewer. Fixes amend the same commit.
 4. **Integrate.** `/close-ticket` cherry-picks the commit onto `main` and reruns the tests.
 
 The loop and the commands are described in the [README](README.md#how-it-works). Repository rules for agents are in [`CLAUDE.md`](CLAUDE.md).

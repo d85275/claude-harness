@@ -20,9 +20,9 @@ Every key is optional. "Merge" says what happens when more than one file applies
 | `pushPolicy` | `"ask"`, `"deny"` or `"allow"` | `"ask"` | strictest wins | How git push and GitHub publishing are treated; see [Push policy](guards.md#push-policy-pushpolicy). |
 | `presets` | list of preset names | `[]` | union | Force device presets on: `"apple-simulators"`, `"android-emulators"` (see [Device presets](guards.md#device-presets)). Unknown names are reported. |
 | `disabledPresets` | list of preset names | `[]` | union | Force device presets off. Within one file off wins; an "on" from another file beats it. |
-| `highRiskReviewerModel` | `"opus"` or `"fable"` | `"opus"` | root file | `/review` passes it as the model of `high-risk-reviewer`. |
+| `highRiskReviewerModel` | `"opus"` or `"fable"` | `"opus"` | root file | `/dev-harness:review` passes it as the model of `high-risk-reviewer`. |
 | `tickets` | object | see below | per key | Settings for the ticket board and the ticket commands. Each key below sits inside this object. |
-| `planning` | object | see below | per key | Where `/plan` writes its findings, research and review files. Not in `templates/harness.json`; the guard checks it but does not use it. |
+| `planning` | object | see below | per key | Where `/dev-harness:plan` writes its findings, research and review files. Not in `templates/harness.json`; the guard checks it but does not use it. |
 
 ### The `tickets` keys
 
@@ -47,15 +47,15 @@ For `tickets.*` keys the first file that sets the key wins, the root file first,
 
 ### The `planning` keys
 
-Path patterns relative to the project root. `/plan` fills in `<yyyy-mm-dd>` (today) and `<slug>` (a short name for the plan). The format of the files is in [planning.md](planning.md).
+Path patterns relative to the project root. `/dev-harness:plan` fills in `<yyyy-mm-dd>` (today) and `<slug>` (a short name for the plan). The format of the files is in [planning.md](planning.md).
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `planning.findingsPath` | path pattern | `"docs/plans/<yyyy-mm-dd>-<slug>.findings.md"` | The findings file `/plan` writes before it drafts the contract: contradictions, then numbered entries with file:line proof. |
+| `planning.findingsPath` | path pattern | `"docs/plans/<yyyy-mm-dd>-<slug>.findings.md"` | The findings file `/dev-harness:plan` writes before it drafts the contract: contradictions, then numbered entries with file:line proof. |
 | `planning.researchDir` | path pattern | `"docs/plans/<yyyy-mm-dd>-<slug>.research/"` | Folder for outside sources (docs, guidelines, store rules) with links and short quotes. |
-| `planning.reviewPath` | path pattern | `"docs/plans/<yyyy-mm-dd>-<slug>.review.md"` | The plan review file. Reserved for a plan review step; `/plan` does not write it. |
+| `planning.reviewPath` | path pattern | `"docs/plans/<yyyy-mm-dd>-<slug>.review.md"` | The plan review file. Reserved for a plan review step; `/dev-harness:plan` does not write it. |
 
-As with `tickets.*`, the first file that sets a key wins, the root file first. A value that is not a non-empty string, an absolute path (`/x`, `~/x`, `C:\x`, also after leading spaces), one with a `..` part, a control character, `$` or a `%NAME%` variable, or a `scheme:` prefix such as `file:` is reported (the message shows at most 80 characters of the value) and the default is used; so is an unknown `planning.*` key, and a `planning` that is not an object. Without a `planning` object, `/plan` writes the findings next to the plan. `dev-harness-config get planning` prints the merged object as JSON.
+As with `tickets.*`, the first file that sets a key wins, the root file first. A value that is not a non-empty string, an absolute path (`/x`, `~/x`, `C:\x`, also after leading spaces), one with a `..` part, a control character, `$` or a `%NAME%` variable, or a `scheme:` prefix such as `file:` is reported (the message shows at most 80 characters of the value) and the default is used; so is an unknown `planning.*` key, and a `planning` that is not an object. Without a `planning` object, `/dev-harness:plan` writes the findings next to the plan. `dev-harness-config get planning` prints the merged object as JSON.
 
 A project that keeps everything about a feature in one folder can say so:
 
@@ -83,7 +83,7 @@ The `tickets` keys drive `dev-harness-board`. This is what each command reads an
 
 ### Opt-in
 
-The plugin's ticket features act only in a project where a `harness.json` (any file the loader reads, not the built-in defaults) has a `tickets` section; `/ticket-init` writes one. A plain subfolder of an opted-in repository counts as opted in; a `harness.json` in a folder above the repository never opts the repository in; a linked worktree follows its main checkout. `dev-harness-board status` prints whether that is so and why (exit 0 yes, 1 no). Without it, `set-state`, `archive` and `install-hooks` refuse with exit 1 and change nothing, the `hook` mode does nothing, and the plain render writes nothing unless `--out` is given; `--check`, `--json`, `twin` and `init` still work. `/start-ticket`, `/review`, `/close-ticket` and the implementer agents skip their state and board steps there.
+The plugin's ticket features act only in a project where a `harness.json` (any file the loader reads, not the built-in defaults) has a `tickets` section; `/ticket-init` writes one. A plain subfolder of an opted-in repository counts as opted in; a `harness.json` in a folder above the repository never opts the repository in; a linked worktree follows its main checkout. `dev-harness-board status` prints whether that is so and why (exit 0 yes, 1 no). Without it, `set-state`, `archive` and `install-hooks` refuse with exit 1 and change nothing, the `hook` mode does nothing, and the plain render writes nothing unless `--out` is given; `--check`, `--json`, `twin` and `init` still work. `/start-ticket`, `/dev-harness:review`, `/close-ticket` and the implementer agents skip their state and board steps there.
 
 ### Check and build
 
@@ -93,7 +93,7 @@ The plugin's ticket features act only in a project where a `harness.json` (any f
 
 ### Setting state, archiving and twins
 
-`bin/dev-harness-board set-state <ID> <State> [--commit SHA]` sets a ticket's state in one step: the State cell of its tracker row (and the Commit cell) and the leading state word(s) of the Status line in its ticket file, in the checkout it runs in (a linked worktree is not redirected to main). Everything else in both files is kept byte for byte (CRLF, BOM, column padding, links, the rest of the Status line); both edits are computed first and nothing is written if either fails; an unknown state or ticket, a missing Status line, one that does not start with a known state (nothing is replaced; write it by hand), a symlinked, read-only or non-regular target, or a bad commit id exits 1 before anything is written; if the second write still fails the first file is restored. `archive <ID>` (only for a Done ticket; needs `tickets.archive`, `archiveTracker`, `archiveDirs`) moves the row into the archive tracker's table and the file into `archiveDirs[0]` and fixes relative links to it (trackers, ticket files, and the moved file's own links). `twin <ID>` (needs `twinPlatforms`) prints whether the twin ticket is open; it changes nothing. The commands use them: `/start-ticket` sets In progress in the new worktree (uncommitted; the implementer's one commit carries it; it refuses Done/Blocked/Deferred tickets unless the owner says so), `/review` sets In review and, on CHANGES REQUIRED, Fixing (the implementer amends its single commit and sets In review again), `/close-ticket` sets Done with the SHA on the integration branch, reports the twin, archives when on, runs `dev-harness-board` then `--check` (output stops the close) and makes one docs close commit; `/sync` runs `--check` and adds a release check listing open Planned and Owner check tickets. No command pushes.
+`bin/dev-harness-board set-state <ID> <State> [--commit SHA]` sets a ticket's state in one step: the State cell of its tracker row (and the Commit cell) and the leading state word(s) of the Status line in its ticket file, in the checkout it runs in (a linked worktree is not redirected to main). Everything else in both files is kept byte for byte (CRLF, BOM, column padding, links, the rest of the Status line); both edits are computed first and nothing is written if either fails; an unknown state or ticket, a missing Status line, one that does not start with a known state (nothing is replaced; write it by hand), a symlinked, read-only or non-regular target, or a bad commit id exits 1 before anything is written; if the second write still fails the first file is restored. `archive <ID>` (only for a Done ticket; needs `tickets.archive`, `archiveTracker`, `archiveDirs`) moves the row into the archive tracker's table and the file into `archiveDirs[0]` and fixes relative links to it (trackers, ticket files, and the moved file's own links). `twin <ID>` (needs `twinPlatforms`) prints whether the twin ticket is open; it changes nothing. The commands use them: `/start-ticket` sets In progress in the new worktree (uncommitted; the implementer's one commit carries it; it refuses Done/Blocked/Deferred tickets unless the owner says so), `/dev-harness:review` sets In review and, on CHANGES REQUIRED, Fixing (the implementer amends its single commit and sets In review again), `/close-ticket` sets Done with the SHA on the integration branch, reports the twin, archives when on, runs `dev-harness-board` then `--check` (output stops the close) and makes one docs close commit; `/sync` runs `--check` and adds a release check listing open Planned and Owner check tickets. No command pushes.
 
 ### Setting up a project: `/ticket-init`
 

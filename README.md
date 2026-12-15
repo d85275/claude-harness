@@ -34,9 +34,9 @@ The guards work in every project where the plugin is enabled. The ticket command
 
 ```mermaid
 flowchart LR
-    A["You describe a feature"] --> B["/plan<br/>you approve"]
+    A["You describe a feature"] --> B["/dev-harness:plan<br/>you approve"]
     B --> C["/start-ticket<br/>implementer"]
-    C --> D["/review<br/>reviewer"]
+    C --> D["/dev-harness:review<br/>reviewer"]
     D -- "changes required" --> C
     D -- "accepted" --> E["/close-ticket<br/>onto main"]
     E --> F["You push"]
@@ -56,19 +56,19 @@ Your main Claude Code session is the **coordinator**: it plans, starts the agent
 
 A ticket is **high-risk** when it touches things like login, payments, deleting data, security or releases; you list your own categories. More about the agents: [docs/agents.md](docs/agents.md).
 
-Plans start from the code. Before it drafts a contract, `/plan` writes a findings file: where the code disagrees with the spec, then one entry per code area with file and line proof, and `UNVERIFIED` on anything it could not prove. Tickets link the entries they rely on. You choose where these files go with the `planning` setting; the format is in [docs/planning.md](docs/planning.md). For a plan with several tasks, `/plan --review` (or `/plan-review` later) has a fresh read-only agent check coverage, task size, waves, review levels and the findings citations before any ticket is written.
+Plans start from the code. Before it drafts a contract, `/dev-harness:plan` writes a findings file: where the code disagrees with the spec, then one entry per code area with file and line proof, and `UNVERIFIED` on anything it could not prove. Tickets link the entries they rely on. You choose where these files go with the `planning` setting; the format is in [docs/planning.md](docs/planning.md). For a plan with several tasks, `/dev-harness:plan --review` (or `/plan-review` later) has a fresh read-only agent check coverage, task size, waves, review levels and the findings citations before any ticket is written.
 
 ## Quickstart
 
 1. In your project, type `/ticket-init` yourself (Claude cannot start it on its own) and answer its questions (ticket ID prefix, main branch, and so on). Add `docs/tickets/board.html` to `.gitignore`.
 2. Fill in the `## Harness` section it added to `CLAUDE.md`: how to run your tests, your commit format, and what counts as high-risk.
-3. Run `/plan Make search ignore accents`. Approve the plan, and it writes ticket `WEB-1`. Commit the new files.
+3. Run `/dev-harness:plan Make search ignore accents`. Approve the plan, and it writes ticket `WEB-1`. Commit the new files.
 4. Run `/start-ticket WEB-1`. The implementer works in the background and reports when it is done.
-5. Run `/review WEB-1`. If changes are needed, the coordinator sends them back and starts the next round itself. After three rounds it asks you.
+5. Run `/dev-harness:review WEB-1`. If changes are needed, the coordinator sends them back and starts the next round itself. After three rounds it asks you.
 6. Run `/close-ticket WEB-1`. It puts the commit on `main` and marks the ticket Done.
 7. Open `docs/tickets/board.html` in a browser. Push `main` when you are ready.
 
-If another plugin has a command with the same name, use the full form, such as `/dev-harness:plan`.
+The examples use the full command names because Claude Code has built-in commands called `/plan` (it enters plan mode) and `/review` (an alias of `/code-review`). `/start-ticket`, `/close-ticket` and the other commands can be typed short unless another plugin has one of the same name.
 
 ## What the guards do
 
@@ -78,12 +78,12 @@ The guards check each Bash, Read, Grep, Edit and Write call. They ask you, block
 |---|---|
 | Push, open or merge a pull request, create a release | Asks you (set `pushPolicy` to `"deny"` to block) |
 | Deploy, or run destructive cloud commands | Asks you |
-| Read keys, `.env` files or other credentials | Blocked |
+| Read keys, `.env` files or other credentials directly (`cat .env`) | Blocked; a recursive search such as `grep -rn TOKEN .` is not seen |
 | Change lint, test or `.claude` settings, or add a test skip | Asks you |
 | Commit generated files such as `node_modules/` or `build/` | Asks you |
 | Reset all simulators or emulators while a build runs | Blocked |
 
-The guards match command text, so indirect forms (scripts, variables) can get through. They are guardrails, not a sandbox: for files that must stay unread, use Claude Code's permission deny rules and sandbox ([the enforced boundary](docs/guards.md#the-enforced-boundary)). Every rule and its known gaps: [docs/guards.md](docs/guards.md).
+The guards match command text, so indirect forms (scripts, variables) can get through. They are guardrails, not a sandbox: for files that must stay unread, use Claude Code's permission deny rules and sandbox `denyRead` ([the enforced boundary](docs/guards.md#the-enforced-boundary)). Every rule and its known gaps: [docs/guards.md](docs/guards.md).
 
 ## The ticket board
 

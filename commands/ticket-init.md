@@ -23,5 +23,20 @@ Set up tickets in this project. Arguments: **$ARGUMENTS**
    - Retiring the old system is the owner's step, in the same commit as the switch, and the command never deletes anything itself: remove the old board script and the old board hooks that the output names; keep Git LFS working by running `git lfs install` before the old `core.hooksPath` is unset, so `<git dir>/hooks` has the LFS hooks the board hooks chain to; keep any hook file the project still needs for other reasons.
 4. Hooks, only if the owner says yes: if the output shows an old `core.hooksPath`, run `git config --local --unset core.hooksPath` (or tell the owner which config it is set in), then `dev-harness-board install-hooks`, each as its own Bash command (the guard asks). `init` never runs them.
 5. Run `dev-harness-board --check`, then report what was written, what was left alone, and that nothing is committed (the owner or coordinator makes one commit). In fresh mode remind the owner to fill the `<...>` placeholders in the new Harness section.
+6. Print this sandbox tip for the owner to copy into the project's own settings file, `.claude/settings.json` (shared) or `.claude/settings.local.json` (only this machine), if they want it; never write it yourself. It is for the project's settings, not `~/.claude/settings.json`: in user settings a `./` path is relative to `~/.claude`, so these entries would protect nothing in the project. Say what it is for: the guard does not see a recursive search such as `grep -rn TOKEN .`, which prints a `.env` that is not gitignored, and Claude Code's own `Read` deny rules miss it too; the sandbox's `denyRead` closes it for commands run through Bash. It does not cover the Read tool, which the `permissions.deny` rules in the snippet do (Claude Code's settings reference says that with the sandbox on, `Read` deny rules are also merged into `denyRead`; not verified in a live session). Also tell the owner what turning the sandbox on does: it runs Bash commands in an OS sandbox (WSL2 on Windows, bubblewrap on Linux); writes to `.git/config`, `.git/hooks` and `.claude` settings files can fail, which affects step 4 above (`git config`, `install-hooks`), so they run it by hand outside the sandbox; they should decline unsandboxed retries, since a command that reruns outside the sandbox is not limited by it; and `.env.*` also covers `.env.example`, so `cp .env.example .env` fails inside the sandbox. Show it once, as is:
+
+   ````
+   {
+     "permissions": {
+       "deny": ["Read(.env)", "Read(.env.*)"]
+     },
+     "sandbox": {
+       "enabled": true,
+       "filesystem": {
+         "denyRead": ["./.env", "./.env.*", "./**/.env", "./**/.env.*", "./**/*.pem", "./**/*.key"]
+       }
+     }
+   }
+   ````
 
 Do not commit anything. Running it again changes nothing and says so.

@@ -78,7 +78,9 @@ class InitTest(unittest.TestCase):
     def test_fresh_claude_md_has_files_and_shell_bullet(self):
         self.assertEqual(self.init()[0], 0)
         md = self.read("CLAUDE.md")
-        self.assertIn("- **Files and shell**: read and search files with the Read, Grep and Glob tools", md)
+        self.assertIn("- **Files and shell**: read files with the Read tool and search with `grep` or `find` "
+                      "as one plain Bash command", md)
+        self.assertNotIn("Grep and Glob", md)
         self.assertIn("`git -C <path>` instead of `cd … &&` chains", md)
         self.assertIn("stop and say which rule it hit", md)
 
@@ -117,6 +119,7 @@ class InitTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.read("CLAUDE.md"), text)
         self.assertIn("Changing the ticket flow", out)
+        self.assertNotIn("How tickets work", out)    # CH-55: the template no longer has it
         self.assertIn("not edited", out)
 
     def test_claude_md_without_section_is_appended(self):

@@ -20,7 +20,7 @@ Sync check **$ARGUMENTS**.
 6. **Harness section check.** Read the project's `CLAUDE.md` Harness section. If the project has no `CLAUDE.md` or no Harness section, report that and point to `/ticket-init`; do not offer the line. When the section has no **Files and shell** bullet (`/ticket-init` never rewrites an existing section, so older projects lack it), report that and offer this exact line for the owner to add under `## Harness`:
 
    ````
-   - **Files and shell**: read and search files with the Read, Grep and Glob tools, and edit them with Edit and Write, never through the shell (`python3 - <<EOF`, `cat > file`, `sed -i`). One plain command per Bash call, with absolute paths and `git -C <path>` instead of `cd … &&` chains. Bash stays for builds, tests, git and the board. If a command still asks, stop and say which rule it hit.
+   - **Files and shell**: read files with the Read tool and search with `grep` or `find` as one plain Bash command, and edit files with Edit and Write, never through the shell (`python3 - <<EOF`, `cat > file`, `sed -i`). One plain command per Bash call, with absolute paths and `git -C <path>` instead of `cd … &&` chains. Bash stays for builds, tests, git and the board. If a command still asks, stop and say which rule it hit.
    ````
 
    Never add it yourself.

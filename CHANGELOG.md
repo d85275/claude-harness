@@ -4,6 +4,19 @@ All notable changes to the `dev-harness` plugin. The format follows [Keep a Chan
 
 A version's date is set when the owner tags the release; until then it reads `Unreleased`. Earlier versions were not tagged; their dates are commit dates. Ticket IDs in parentheses point at [`docs/tickets/`](docs/tickets/).
 
+## [Unreleased]
+
+Docs and prompts now match current Claude Code. No guard code changed. Run `/sync` in a project to see whether its Harness section still has the old **Files and shell** line.
+
+### Changed
+
+- **No Grep or Glob tool is assumed.** On macOS, Linux and WSL, Claude Code leaves Grep and Glob out of the default tool set and Claude searches with `grep` and `find` through Bash. The **Files and shell** line (the Harness section template, `/sync`'s offered line, this repo's `CLAUDE.md`) and the agents now say: read with Read, search with `grep` or `find` as one plain Bash command, edit with Edit and Write. The four read-only agents list `tools: Read, Bash`. The Grep guard stays for the cases where the tool exists (Windows, `--tools`, a subagent without Bash, Code Mode). (CH-55)
+- **Credential reads: what is and is not blocked.** The README and `docs/guards.md` say a direct read is blocked and a recursive search (`grep -rn TOKEN .`) is not seen; Claude Code's own deny rules miss it too. `/ticket-init` prints a sandbox `denyRead` snippet (with matching `Read` deny rules) for `.env` and key files, for you to copy into the project's `.claude/settings.json` or `.claude/settings.local.json`, not your user settings, with a note on what turning the sandbox on changes. (CH-55)
+- **Full command names.** The README Quickstart, the Harness template and CONTRIBUTING use `/dev-harness:plan` and `/dev-harness:review`, since Claude Code has built-in `/plan` and `/review`. The command files keep their names. (CH-55)
+- **Deny-rule example.** `docs/guards.md` uses `Read(.env)` and `Read(.env.*)` (any depth) and says what deny rules cover. It also notes that Ghostty, Kitty and iTerm2 can notify on their own (iTerm2 after you turn on its alert settings), with `"notify": false` to turn the hook's notification off. The bare `/plan` and `/review` in `docs/agents.md`, `docs/configuration.md` and the ticket templates are now the full names. (CH-55)
+- **Agents know the root `CLAUDE.md` is in context.** They read only the `CLAUDE.md` of the areas they touch. (CH-55)
+- **Shorter Harness template.** It drops the review-policy and tiers bullet, the coordinator-on-Opus bullet and the "How tickets work" list, which the commands and `docs/agents.md` already say. A project that already has a Harness section is unaffected; when `/ticket-init` prints lines to add to an existing section, it now prints only the **Changing the ticket flow** bullet. (CH-55)
+
 ## [1.4.0] - 2026-12-15
 
 From the 2026-12-14 review against the handbook and the Claude Code docs:

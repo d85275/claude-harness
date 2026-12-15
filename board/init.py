@@ -192,7 +192,7 @@ def plan_claude_md(root, section):
     if SECTION_RE.search(text):
         if FLOW_MARK in text:
             return None, None, None
-        i = section.index("- **How tickets work**")
+        i = section.index("- **" + FLOW_MARK + "**")
         return None, None, ("CLAUDE.md already has a Harness section; not edited. Add these lines to it:\n\n"
                             + section[i:])
     crlf = text.count("\r\n")

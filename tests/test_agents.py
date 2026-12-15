@@ -1,6 +1,7 @@
 """Pins the model tiers in agents/*.md frontmatter."""
 import glob
 import os
+import re
 import unittest
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
@@ -198,10 +199,13 @@ class MainSessionRulesTextTest(unittest.TestCase):
     """CH-36: the Harness section template and this repo's CLAUDE.md carry the Files and shell
     bullet; /sync offers the exact line when it is missing and stays read-only."""
 
-    LINE = ("- **Files and shell**: read and search files with the Read, Grep and Glob tools, "
-            "and edit them with Edit and Write, never through the shell (`python3 - <<EOF`, "
-            "`cat > file`, `sed -i`). One plain command per Bash call, with absolute paths and "
-            "`git -C <path>` instead of `cd … &&` chains. Bash stays for builds, tests, git and the board. If a command still asks, stop and "
+    # CH-55: macOS, Linux and WSL sessions have no Grep or Glob tool, so the line says to search
+    # with grep or find through Bash.
+    LINE = ("- **Files and shell**: read files with the Read tool and search with `grep` or `find` "
+            "as one plain Bash command, and edit files with Edit and Write, never through the "
+            "shell (`python3 - <<EOF`, `cat > file`, `sed -i`). One plain command per Bash call, "
+            "with absolute paths and `git -C <path>` instead of `cd … &&` chains. Bash stays for "
+            "builds, tests, git and the board. If a command still asks, stop and "
             "say which rule it hit.")
 
     def read(self, rel):
@@ -236,7 +240,7 @@ class PlanReviewTextTest(unittest.TestCase):
     def test_agent_tools_and_checks(self):
         path = os.path.join(ROOT, "agents", "plan-reviewer.md")
         tools = [t.strip() for t in frontmatter(path)["tools"].split(",")]
-        self.assertEqual(tools, ["Read", "Grep", "Glob", "Bash"])
+        self.assertEqual(tools, ["Read", "Bash"])
         text = self.read("agents/plan-reviewer.md")
         for n, word in enumerate(("Coverage", "Twins", "Size", "Dependencies and waves",
                                   "Review levels", "Findings citations", "Production actions"), 1):
@@ -327,11 +331,13 @@ class LightReviewTextTest(unittest.TestCase):
 
     def test_self_review_triggers_live_only_in_review(self):
         for rel in ("commands/plan.md", "commands/start-ticket.md", "templates/ticket-template.md",
-                    "docs/tickets/TEMPLATE.md", "docs/agents.md",
-                    "templates/CLAUDE-harness-section.md"):  # CH-48
+                    "docs/tickets/TEMPLATE.md", "docs/agents.md"):
+            # CH-55: the Harness section template no longer carries the review policy
             with self.subTest(rel=rel):
                 t = self.read(rel)
-                self.assertIn("`/review` moves it up if the diff is not that light", t)
+                # CH-55: docs and templates use the full name; command prompts keep the short one
+                name = "`/review`" if rel.startswith("commands/") else "`/dev-harness:review`"
+                self.assertIn(name + " moves it up if the diff is not that light", t)
                 self.assertNotIn("removed test", t)
                 self.assertNotIn("test-threshold", t)
         self.assertIn("`self-review` ticket may instead be done by you in the worktree",
@@ -390,6 +396,116 @@ class LoopFixesTextTest(unittest.TestCase):
 
     def test_agents_doc_does_not_call_the_paragraph_short(self):
         self.assertNotIn("one short **Files and shell** paragraph", self.read("docs/agents.md"))
+
+
+class CurrentClaudeCodeTextTest(unittest.TestCase):
+    """CH-55: prompts and docs match current Claude Code (no default Grep/Glob tools, built-in
+    /plan and /review, gitignore-style deny rules, CLAUDE.md already loaded, trimmed template)."""
+
+    READ_ONLY = ("reviewer", "high-risk-reviewer", "silent-failure-hunter", "plan-reviewer")
+    SEARCH = "search with `grep` or `find` as one plain Bash command"
+
+    def read(self, rel):
+        with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+            return f.read()
+
+    def test_read_only_agents_list_read_and_bash(self):
+        for name in self.READ_ONLY:
+            with self.subTest(agent=name):
+                tools = frontmatter(os.path.join(ROOT, "agents", name + ".md"))["tools"]
+                self.assertEqual([t.strip() for t in tools.split(",")], ["Read", "Bash"])
+
+    def test_no_prompt_tells_a_session_to_use_grep_or_glob(self):
+        for folder in ("agents", "commands", "templates"):
+            for p in sorted(glob.glob(os.path.join(ROOT, folder, "*.md"))):
+                rel = os.path.relpath(p, ROOT)
+                with self.subTest(file=rel):
+                    t = self.read(rel)
+                    self.assertNotIn("Grep and Glob", t)
+                    self.assertNotIn("Grep, Glob", t)
+        for rel in ("CLAUDE.md", "templates/CLAUDE-harness-section.md", "commands/sync.md"):
+            with self.subTest(file=rel):
+                self.assertIn(self.SEARCH, self.read(rel))
+        for name in self.READ_ONLY + ("implementer", "implementer-advanced"):
+            with self.subTest(agent=name):
+                self.assertIn(self.SEARCH, self.read(f"agents/{name}.md"))
+
+    def test_agents_know_root_claude_md_is_in_context(self):
+        for name in ("reviewer", "high-risk-reviewer", "plan-reviewer", "implementer",
+                     "implementer-advanced"):
+            with self.subTest(agent=name):
+                t = self.read(f"agents/{name}.md")
+                self.assertIn("root `CLAUDE.md` is already in your context", t)
+                self.assertNotIn("Read root `CLAUDE.md`", t)
+                self.assertNotIn("Read the project's root `CLAUDE.md`", t)
+
+    def test_user_facing_examples_use_full_command_names(self):
+        readme = self.read("README.md")
+        quick = readme[readme.index("## Quickstart"):readme.index("## What the guards do")]
+        self.assertIn("`/dev-harness:plan Make search ignore accents`", quick)
+        self.assertIn("`/dev-harness:review WEB-1`", quick)
+        self.assertNotIn("`/plan ", quick)
+        self.assertNotIn("`/review ", quick)
+        self.assertIn("`/dev-harness:plan`", self.read("templates/CLAUDE-harness-section.md"))
+        contributing = self.read("CONTRIBUTING.md")
+        self.assertIn("`/dev-harness:plan`", contributing)
+        self.assertIn("`/dev-harness:review`", contributing)
+
+    def test_docs_and_ticket_templates_use_full_names(self):
+        bare = re.compile(r"`/(plan|review)( [^`]*)?`")
+        for rel in ("docs/agents.md", "docs/configuration.md", "templates/ticket-template.md",
+                    "docs/tickets/TEMPLATE.md", "CONTRIBUTING.md",
+                    "templates/CLAUDE-harness-section.md"):  # README names them as built-ins
+            with self.subTest(file=rel):
+                self.assertIsNone(bare.search(self.read(rel)))
+
+    def test_template_keeps_project_facts_only(self):
+        t = self.read("templates/CLAUDE-harness-section.md")
+        for gone in ("**Review policy**", "**Coordinator (main session)**", "/model opus",
+                     "**How tickets work**", "implementer-advanced", "States: Planned",
+                     "/start-ticket <id>"):
+            self.assertNotIn(gone, t)
+        for kept in ("**Plans / spec**", "**Handoff / progress doc**", "**Evidence**",
+                     "**Worktrees**", "**Commit format**", "**Verify**",
+                     "**Build caches and devices**", "**High-risk categories**",
+                     "**Boundaries - stop and ask the owner**", "**Files and shell**",
+                     "**Changing the ticket flow**"):
+            self.assertIn(kept, t)
+
+    def test_guards_doc_deny_rule_example(self):
+        t = self.read("docs/guards.md")
+        self.assertIn('"Read(.env)",\n      "Read(.env.*)"', t)
+        self.assertNotIn("Read(./.env)` rule above stops", t)
+        self.assertNotIn("Not confirmed here", t)
+        self.assertIn("`sandbox.filesystem.denyRead`", t)
+        self.assertIn("a recursive search", t)
+
+    def test_readme_does_not_promise_a_recursive_search_block(self):
+        t = self.read("README.md")
+        self.assertNotIn("| Read keys, `.env` files or other credentials | Blocked |", t)
+        self.assertIn("a recursive search such as `grep -rn TOKEN .` is not seen", t)
+
+    def test_ticket_init_prints_the_sandbox_snippet(self):
+        t = self.read("commands/ticket-init.md")
+        for phrase in ('"sandbox": {', '"enabled": true', '"filesystem": {', '"denyRead": [',
+                       '"./**/.env"', '"./**/*.pem"', "never write it yourself",
+                       '"permissions": {', '"deny": ["Read(.env)", "Read(.env.*)"]',
+                       "`.claude/settings.json` (shared) or `.claude/settings.local.json`",
+                       "not `~/.claude/settings.json`", "relative to `~/.claude`",
+                       "bubblewrap", "`.git/config`, `.git/hooks`", "decline unsandboxed retries",
+                       "`cp .env.example .env` fails inside the sandbox", "not verified in a live"):
+            self.assertIn(phrase, t)
+        g = self.read("docs/guards.md")
+        self.assertIn("Do not paste it into `~/.claude/settings.json`", g)
+        self.assertIn("but to `~/.claude` in user settings", g)
+        self.assertIn("`~/**/.env`", g)
+        self.assertIn("`cp .env.example .env` fails inside the sandbox", g)
+
+    def test_notification_hook_text(self):
+        t = self.read("docs/guards.md")
+        self.assertIn("Ghostty, Kitty and iTerm2", t)
+        self.assertIn("iTerm2 only after you turn on its alert settings", t)
+        self.assertIn('"notify": false', t)
 
 
 if __name__ == "__main__":

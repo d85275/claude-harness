@@ -17,8 +17,8 @@ The rules run on every Bash, Read, Grep and Edit/Write call. "Asks" means a perm
 ### Bash: credential reads
 
 - **Stops:** Reading keys, keystores, `.p8` files, service-account JSON, `.env` files and SSH private keys (the `.pub` files pass), plus your `protectedPaths`, with `cat`, `cp`, `grep` and similar. A search for the text (`grep '.env' README.md`) and `cp .env.example .env` pass.
-- **Ask or block:** Blocks.
-- **Known gaps:** This rule is a tripwire for honest mistakes, not a barrier: it matches a read verb and a credential path as separate shell words, so many reads are not seen. Among them: interpreter code (`python3 -c "print(open('.env').read())"`, or `open('.env')` in a `python3 - <<'EOF'` heredoc), `source .env` or `. .env`, `sh -c "cat .env"`, `git show HEAD:.env`, a symlink or copy under another name, a read inside `$(...)` in double quotes, a path glued to an option (`grep --file=.env x`, `rg -g.env TOKEN .`), the grep variants `egrep`, `fgrep`, `zgrep` and `ugrep`, which are not read verbs (`egrep TOKEN .env` passes), a recursive search or copy of a folder that holds one (`grep -r TOKEN .`, `cp -r . /tmp/x`), and a script written in one command and run in a later one or by an indirect runner. Use Claude Code's permission deny rules and sandbox for credentials that must stay unread (see [The enforced boundary](#the-enforced-boundary)).
+- **Ask or block:** Blocks a direct read. A recursive search that does not name the file is not seen (see the known gaps).
+- **Known gaps:** This rule is a tripwire for honest mistakes, not a barrier: it matches a read verb and a credential path as separate shell words, so many reads are not seen. Among them: interpreter code (`python3 -c "print(open('.env').read())"`, or `open('.env')` in a `python3 - <<'EOF'` heredoc), `source .env` or `. .env`, `sh -c "cat .env"`, `git show HEAD:.env`, a symlink or copy under another name, a read inside `$(...)` in double quotes, a path glued to an option (`grep --file=.env x`, `rg -g.env TOKEN .`), the grep variants `egrep`, `fgrep`, `zgrep` and `ugrep`, which are not read verbs (`egrep TOKEN .env` passes), a recursive search or copy of a folder that holds one (`grep -r TOKEN .`, `cp -r . /tmp/x`), and a script written in one command and run in a later one or by an indirect runner. The recursive search matters most, because `grep` and `find` through Bash are now the normal way Claude searches: `grep -rn TOKEN .` prints a `.env` that is not gitignored. Claude Code's own deny rules miss the same case (its permissions page lists "a command that reads files without naming them, such as `grep -r pattern .`"); only the sandbox closes it. Use the sandbox and permission deny rules for credentials that must stay unread (see [The enforced boundary](#the-enforced-boundary)).
 
 #### Details
 
@@ -160,6 +160,7 @@ A candidate is left out when it is not an absolute path, is `/`, is your home fo
   - it asks when the guard cannot read it (an unclosed `[` or `{`, a `/` inside one, a trailing `\`, over 1024 characters or 256 `{a,b}` alternatives);
   - other globs pass, `*.py`, `**/*.md` and `*.{js,ts}` among them. The guard compares a glob with sample credential names: each protected pattern's last part with `*` as `x` and as nothing, and common `.env.*` names (`.env.local`, `.env.production`, `.env.staging`, ...).
 - **Ask or block:** Blocks, or asks as above.
+- **When the Grep tool exists:** On macOS, Linux and WSL, Claude Code leaves Glob and Grep out of the default tool set, and Claude searches with `find` and `grep` through the Bash tool, so most searches reach the Bash rules, not this one. The Grep tool is there on Windows, when a session names `Glob` or `Grep` in `--tools` or `--allowedTools`, when `Bash` is removed from the session, for a subagent that lists `Glob` or `Grep` in its `tools` field and leaves out `Bash`, and in Code Mode (Claude Code's [tools reference](https://code.claude.com/docs/en/tools-reference), Glob tool behavior). This rule stays for those cases.
 - **Not checked:** Glob, which returns file names only, not contents. A Grep folder search (a folder `path`, or none) with no glob passes.
 - **Known gaps:** A folder search with no glob skips gitignored files only inside a git repository. Outside one nothing is skipped, so `Grep(path="~/.ssh")` shows private keys. Inside one, it shows a credential file that is not gitignored (a `.env` someone forgot to ignore) like any other file. A glob that reaches a credential file only through a name no sample has passes: a prefix glob such as `gcp-*.json` reaches a gitignored `gcp-service-account.json`, and `.env.*` names outside the sample list, such as `.env.uat` (`*.uat`), are missed too. Other tools that read files are not checked. A file is matched by its path against the credential patterns and your `protectedPaths` (in any letter case on a case-insensitive file system, such as macOS by default), so a copy or symlink under another name is not caught. The built-in credential patterns are checked before the project config is loaded, so a config that is slow, hangs or is broken cannot turn that block into a prompt; your `protectedPaths` are checked after it loads.
 
@@ -183,7 +184,7 @@ Asks when an edit *adds* a test skip, accessibility-audit filter, or lint/type s
 
 - **Stops:** Nothing. It tells you when Claude needs you.
 - **Ask or block:** A macOS desktop notification (`"notify": false` turns it off).
-- **Known gaps:** Notifications work on macOS only.
+- **Known gaps:** Notifications work on macOS only. Ghostty, Kitty and iTerm2 can show a desktop notification of their own when Claude needs you (iTerm2 only after you turn on its alert settings), and Claude Code's hooks "run alongside the built-in notification rather than replacing it" ([terminal configuration](https://code.claude.com/docs/en/terminal-config)), so in those terminals you may get two. Set `"notify": false` to turn this hook's notification off.
 
 ## Device presets
 
@@ -225,24 +226,29 @@ The guard reports these instead of allowing silently. Config problems are shown 
 
 ## The enforced boundary
 
-The guard's credential rules catch honest mistakes; they do not stop a determined read (see the known gaps of [Bash: credential reads](#bash-credential-reads)). For files that must stay unread, use Claude Code's own controls, which you can choose to add to your settings (`~/.claude/settings.json`, or a project's `.claude/settings.json`):
+The guard's credential rules catch honest mistakes; they do not stop a determined read (see the known gaps of [Bash: credential reads](#bash-credential-reads)). For files that must stay unread, use Claude Code's own controls, which you can choose to add to your settings. The example below is for a project's own settings file, `.claude/settings.json` (shared) or `.claude/settings.local.json` (this machine only; the sandbox documentation names it as the per-project file). Do not paste it into `~/.claude/settings.json`: there a `./` path in the sandbox lists is relative to `~/.claude`, not to a project (see the path rule below). `/ticket-init` prints this same snippet:
 
 ```json
 {
   "permissions": {
     "deny": [
-      "Read(./.env)",
-      "Read(./.env.*)"
+      "Read(.env)",
+      "Read(.env.*)"
     ]
   },
   "sandbox": {
-    "enabled": true
+    "enabled": true,
+    "filesystem": {
+      "denyRead": ["./.env", "./.env.*", "./**/.env", "./**/.env.*", "./**/*.pem", "./**/*.key"]
+    }
   }
 }
 ```
 
-- `permissions.deny` with `Read(...)` rules stops the Read tool on those paths; the rule syntax is in Claude Code's [permissions documentation](https://code.claude.com/docs/en/permissions). The two rules above are the example from Claude Code's [settings documentation](https://code.claude.com/docs/en/settings).
-- `sandbox.enabled` runs Bash commands and their child processes in an OS-level sandbox ([sandboxing documentation](https://code.claude.com/docs/en/sandboxing)). Its documentation says that paths from `Read` and `Edit` deny rules are merged into the sandbox's filesystem configuration, and that `sandbox.filesystem.denyRead` denies read access for sandboxed commands. Not confirmed here: that the `Read(./.env)` rule above stops `cat .env` or `python3 -c "open('.env')"` inside the sandbox; try it in your own setup before you rely on it. Path forms differ: in sandbox settings `/tmp/build` is absolute and `~/.kube` is under your home folder, while permission rules use `//path` for absolute and `/path` for project-relative.
+- `permissions.deny` with `Read(...)` rules stops the Read tool on those paths. A bare filename follows gitignore rules and matches at any depth, so `Read(.env)` and `Read(**/.env)` are equivalent; `Read(./.env)` covers only the top folder (Claude Code's [permissions documentation](https://code.claude.com/docs/en/permissions), "How deep a pattern matches").
+- What deny rules do and do not cover. A `Read` deny rule also blocks the Edit and Write tools on that path. In a Bash command that Claude Code can analyze, Read and Edit deny rules can also apply to redirection targets and file commands it recognizes, such as `cat`, `head`, `tail`, `sed` and `tee`. A command that reads files without naming them (`grep -r pattern .` run from the folder that holds the file) and a script that opens files itself (a Python or Node program) can still read a denied file (permissions documentation, the warning under "Read and Edit").
+- `sandbox.enabled` runs Bash commands and their child processes in an OS-level sandbox. `sandbox.filesystem.denyRead` blocks sandboxed commands from reading the listed paths, so it also stops `grep -r`, `cat .env` and `python3 -c "open('.env')"` there; this is the setting that closes the recursive-search gap. It does not apply to the Read tool (a `Read` deny rule does that) or to commands that run outside the sandbox, and the sandbox is not a security boundary against a command Claude re-runs unsandboxed (see "Turn off unsandboxed retries" in the [sandbox setup page](https://code.claude.com/docs/en/sandbox-setup)). Sandbox paths: `./` or no prefix is relative to the project root in project settings but to `~/.claude` in user settings (settings reference, "Sandbox path prefixes"), so for the same protection across all your projects write user-level entries such as `~/**/.env` and `~/**/.env.*` instead; `/tmp/build` is absolute and `~/.kube` is under your home folder, while permission rules use `//path` for absolute and `/path` for project-relative. On Linux and WSL2 a wildcard in `denyRead` works only after the first folder name of the full path, which holds for the `./**/` entries above ([settings reference](https://code.claude.com/docs/en/settings-reference#sandbox-filesystem-denyread)). Claude Code v2.1.341 and later also hide common credential locations (`~/.ssh`, `~/.aws` and others) from sandboxed commands by default, and `sandbox.credentials` can deny more files and environment variables.
+- Side effects of turning the sandbox on. Bash commands run in an OS sandbox (WSL2 on Windows, bubblewrap on Linux). Writes to `.git/config`, `.git/hooks` and `.claude` settings files can fail, for example `git config user.name x` ([sandbox reference](https://code.claude.com/docs/en/sandbox-reference), "Configuration files that sandboxed writes can fail on"), so `dev-harness-board install-hooks` is one to run by hand. `.env.*` also matches `.env.example`, so `cp .env.example .env` fails inside the sandbox. Decline unsandboxed retries, since a command that reruns outside the sandbox is not limited by it. Claude Code's settings reference says that with the sandbox on, `Read` deny rules are merged into `denyRead`; this page has not verified that in a live session.
 
 ## Planned after 1.0
 
