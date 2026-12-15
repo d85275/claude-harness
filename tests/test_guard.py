@@ -194,8 +194,11 @@ class CostTests(GuardTestCase):
                     "(" * 5000 + "git push" + ")" * 5000, "$(" * 3000 + "rm x" + ")" * 3000,
                     "<<" * 5000, "$'" * 5000, "#" * 50000, "\\\n" * 20000,
                     "git -a " * 9000, "gh -a " * 10000, "$((" * 5000, "x=$((1<<2)) " * 5000]:
+            # `git -a ` x 9000 takes ~0.78 s CPU on Python 3.9 locally and 1.18 s on the macOS CI
+            # runner; 3 s is still well under the 7 s check deadline. Every other case keeps 1 s.
+            limit = 3.0 if cmd.startswith("git -a git") else 1.0
             with self.subTest(cmd=cmd[:30]):
-                self.assertFast(cmd, allowed=("allow", "ask", "block"), policy="deny")
+                self.assertFast(cmd, limit=limit, allowed=("allow", "ask", "block"), policy="deny")
 
     def test_very_long_word_asks_quickly(self):
         # shlex is quadratic in one word's length, so a word over the limit asks instead.
