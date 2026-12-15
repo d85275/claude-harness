@@ -47,6 +47,12 @@ also folds when a probe finds the project folder's file system ignores it (macOS
 CH-53: the Grep tool ("grep" mode) is a guarded mode too. Its `path` gets the Read guard's
 decision (the same credential patterns and protectedPaths, built-in ones before the config loads);
 its `glob` blocks when it names credential files (grep_glob_hit). A folder search passes.
+
+CH-56: hooks.json also sends NotebookEdit to "edit" mode. Its path is `notebook_path` (Claude Code
+permissions docs: "`notebook_path` for NotebookEdit"), not `file_path`. The edit guard gives it the
+same protected-config and hooks-folder asks as an Edit path, and a NotebookEdit of a credential
+path (built-in ones before the config loads, then protectedPaths) blocks, as Read does: the tool
+reads the notebook it changes. Edit and Write decide as before.
 """
 import time
 
@@ -120,9 +126,11 @@ DATA = {}
 CFG = None  # None until the config is loaded
 UNUSABLE_CONFIG = []  # errors of harness.json files that could not be used at all (CH-44)
 BAD_CWD = None  # what is wrong with the hook input's cwd (CH-45, cwd_problem)
-# The string fields of tool_input each guarded mode reads (Grep: hooks.md, PreToolUse input).
+# The string fields of tool_input each guarded mode reads (Grep: hooks.md, PreToolUse input;
+# NotebookEdit's notebook_path: permissions.md, CH-56).
 INPUT_FIELDS = {"bash": ("command",), "read": ("file_path",), "grep": ("path", "glob"),
-                "edit": ("file_path",)}
+                "edit": ("file_path", "notebook_path")}
+NOTEBOOK_EDIT = "NotebookEdit"  # the tool_name of a notebook edit (hooks.json matcher, CH-56)
 
 
 def add_warning(text):
@@ -175,6 +183,11 @@ def input_problem(data, mode):
     # CH-45: an `edits` that is not a list hid a Write's content from the weakening check.
     if mode == "edit" and "edits" in tool_input and not isinstance(tool_input["edits"], list):
         return f"hook input: tool_input.edits is {json_kind(tool_input['edits'])}, not an array"
+    # CH-56: a NotebookEdit names its notebook in notebook_path; without one (missing or empty)
+    # the guard cannot tell which file it changes.
+    if (mode == "edit" and data.get("tool_name") == NOTEBOOK_EDIT
+            and not tool_input.get("notebook_path")):
+        return "hook input: a NotebookEdit call has no tool_input.notebook_path"
     return None
 
 
@@ -711,15 +724,40 @@ def added_weakening(before, after, extra=(), whole=False, joins=frozenset()):
     return added
 
 
+def check_notebook(data, protected, roots):
+    """CH-56: a NotebookEdit of a credential path blocks, as a Read of it does (the tool reads
+    the notebook it changes). Only notebook_path: an Edit or Write file_path decides as before."""
+    tool_input = data.get("tool_input") or {}
+    path = tool_input.get("notebook_path", "")
+    if matches(path, protected, data.get("cwd"), roots):
+        block(f"Editing a protected credential file with NotebookEdit blocked: {path}")
+
+
+def guard_edit_builtin(data):
+    """The built-in credential paths for a NotebookEdit, before the project config loads, as
+    guard_read_builtin (CH-44)."""
+    check_notebook(data, DEFAULT_PROTECTED_PATHS, ())
+
+
+def edit_paths(tool_input):
+    """The paths an edit tool changes: file_path (Edit, Write, MultiEdit) and notebook_path
+    (NotebookEdit, CH-56), each when present; [""] when neither is."""
+    paths = [tool_input[f] for f in ("file_path", "notebook_path") if f in tool_input]
+    return paths or [""]
+
+
 def guard_edit(data, cfg):
     tool_input = data.get("tool_input") or {}
-    path = tool_input.get("file_path", "")
-    if matches(path, [bash_rules.HOOKS_FOLDER_GLOB], data.get("cwd"), PROJECT_ROOTS):
-        ask(bash_rules.HOOKS_FOLDER_MESSAGE.format(path=path))  # CH-22: path shape, no git run
+    check_notebook(data, DEFAULT_PROTECTED_PATHS + cfg.get("protectedPaths", []), PROJECT_ROOTS)
     configs = DEFAULT_PROTECTED_CONFIGS + cfg.get("protectedConfigs", [])
-    if matches(path, configs, data.get("cwd"), PROJECT_ROOTS):
-        ask(f"{path} is a protected config (lint/test thresholds, validators, or guardrails). "
-            "Fix the code instead of weakening the check, unless the owner approves this edit.")
+    for path in edit_paths(tool_input):  # CH-56: a notebook_path gets the same asks
+        if matches(path, [bash_rules.HOOKS_FOLDER_GLOB], data.get("cwd"), PROJECT_ROOTS):
+            ask(bash_rules.HOOKS_FOLDER_MESSAGE.format(path=path))  # CH-22: path shape, no git
+        if matches(path, configs, data.get("cwd"), PROJECT_ROOTS):
+            ask(f"{path} is a protected config (lint/test thresholds, validators, or "
+                "guardrails). Fix the code instead of weakening the check, unless the owner "
+                "approves this edit.")
+    path = tool_input.get("file_path", "")
     if cfg.get("checkWeakening", True) is False:
         return
     absolute = os.path.join(data.get("cwd") or os.getcwd(), os.path.expanduser(path))
@@ -922,10 +960,10 @@ def run(start):
     try:
         if mode in GUARDED:
             set_case_folding(data.get("cwd"))
-        if mode in ("read", "grep"):  # before the config: loading it cannot turn a block to ask
+        if mode in ("read", "grep", "edit"):  # before the config: it cannot turn a block to ask
             # every built-in pattern is `**/<name>`, so a bad cwd cannot change its answer
-            {"read": guard_read_builtin, "grep": guard_grep_builtin}[mode](
-                dict(data, cwd=None) if bad_cwd else data)
+            {"read": guard_read_builtin, "grep": guard_grep_builtin,
+             "edit": guard_edit_builtin}[mode](dict(data, cwd=None) if bad_cwd else data)
         CFG = cfg = load_config(data.get("cwd"), data.get("session_id", ""))
         {"bash": guard_bash, "read": guard_read, "grep": guard_grep, "edit": guard_edit,
          "notify": notify}.get(mode, lambda d, c: None)(data, cfg)

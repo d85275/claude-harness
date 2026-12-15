@@ -56,9 +56,12 @@ ALWAYS_ASK_COMMANDS = [
 # (`... | cut -d= -f2 | xargs gcloud compute instances`).
 GCLOUD_FILTER_PATTERN = (r"(?m)^(?=([^\n]*?\bgcloud\b))\1[^\n]*\b(?<!--filter=)"
                          r"(deploy|delete|set-iam-policy|update)\b")
+# CH-56: egrep, fgrep, zgrep and ugrep read files as grep does. In Claude's shell `grep` runs an
+# embedded ugrep (Claude Code tools-reference, Glob tool behavior), so `ugrep` can be typed too.
 READ_VERBS = {
     "cat", "head", "tail", "less", "more", "bat", "cp", "mv", "scp", "rsync", "base64",
     "xxd", "od", "hexdump", "strings", "openssl", "keytool", "jq", "sed", "awk", "grep",
+    "egrep", "fgrep", "zgrep", "ugrep",
     "rg", "python", "python3", "node", "ruby", "perl", "curl", "pbcopy", "tee", "zip", "tar",
 }
 # preset -> (reset patterns, pgrep pattern of the build that makes a reset unsafe)
@@ -793,9 +796,12 @@ def _search_text_only(cmd, cfg, cwd, roots):
 
 # --- CH-46: a credential path named by a word the command does not read ------------------------
 TEMPLATE_SUFFIXES = (".example", ".sample", ".template")  # matches() never protects these
-# Only the searchers that are read verbs (READ_VERBS): egrep and fgrep are not (a known gap), so
-# narrowing them would change nothing today and would silently apply once they are added.
-CREDENTIAL_SEARCHERS = {"grep": GREP_GRAMMAR, "rg": RG_GRAMMAR}
+# Searchers whose pattern words are left out: each is a read verb (READ_VERBS). CH-56 made egrep
+# and fgrep read verbs; they are grep -E and grep -F and parse their arguments as grep does, so
+# they get grep's list. zgrep and ugrep are read verbs but are not narrowed: their options differ
+# (zgrep is a gzip script on Linux, ugrep has its own long list), so every word counts.
+CREDENTIAL_SEARCHERS = {"grep": GREP_GRAMMAR, "egrep": GREP_GRAMMAR, "fgrep": GREP_GRAMMAR,
+                        "rg": RG_GRAMMAR}
 
 
 def gcloud_filter_only(cmd):
@@ -814,7 +820,8 @@ def credential_words(cmd):
     a word that names a credential path is not read; None otherwise (every word counts, as
     before). Both shapes need an inert command (inert_command: one simple command, no operator,
     expansion, glob, redirect or heredoc):
-    - a search: `grep` or `rg` (CREDENTIAL_SEARCHERS) as the plain first word, every other
+    - a search: `grep`, `egrep`, `fgrep` or `rg` (CREDENTIAL_SEARCHERS) as the plain first word,
+      every other
       word on that searcher's CH-37 list. The pattern words (the -e/--regexp values, else the first
       positional) are left out; every pattern word must come before the first file operand, so
       a grep that does not reorder its arguments (POSIXLY_CORRECT) cannot read one as a file.

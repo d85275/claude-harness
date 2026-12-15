@@ -72,13 +72,13 @@ The examples use the full command names because Claude Code has built-in command
 
 ## What the guards do
 
-The guards check each Bash, Read, Grep, Edit and Write call. They ask you, block the call, or let it through.
+The guards check each Bash, Read, Grep, Edit, Write and NotebookEdit call. They ask you, block the call, or let it through.
 
 | An agent tries to | Result |
 |---|---|
 | Push, open or merge a pull request, create a release | Asks you (set `pushPolicy` to `"deny"` to block) |
 | Deploy, or run destructive cloud commands | Asks you |
-| Read keys, `.env` files or other credentials directly (`cat .env`) | Blocked; a recursive search such as `grep -rn TOKEN .` is not seen |
+| Read keys, `.env` files or other credentials directly (`cat .env`, `egrep TOKEN .env`) | Blocked; a recursive search such as `grep -rn TOKEN .` is not seen |
 | Change lint, test or `.claude` settings, or add a test skip | Asks you |
 | Commit generated files such as `node_modules/` or `build/` | Asks you |
 | Reset all simulators or emulators while a build runs | Blocked |

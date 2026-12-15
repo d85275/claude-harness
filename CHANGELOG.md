@@ -6,7 +6,7 @@ A version's date is set when the owner tags the release; until then it reads `Un
 
 ## [Unreleased]
 
-Docs and prompts now match current Claude Code. No guard code changed. Run `/sync` in a project to see whether its Harness section still has the old **Files and shell** line.
+Docs and prompts now match current Claude Code, and the credential rule sees every grep spelling and notebook edits. Run `/sync` in a project to see whether its Harness section still has the old **Files and shell** line.
 
 ### Changed
 
@@ -16,6 +16,11 @@ Docs and prompts now match current Claude Code. No guard code changed. Run `/syn
 - **Deny-rule example.** `docs/guards.md` uses `Read(.env)` and `Read(.env.*)` (any depth) and says what deny rules cover. It also notes that Ghostty, Kitty and iTerm2 can notify on their own (iTerm2 after you turn on its alert settings), with `"notify": false` to turn the hook's notification off. The bare `/plan` and `/review` in `docs/agents.md`, `docs/configuration.md` and the ticket templates are now the full names. (CH-55)
 - **Agents know the root `CLAUDE.md` is in context.** They read only the `CLAUDE.md` of the areas they touch. (CH-55)
 - **Shorter Harness template.** It drops the review-policy and tiers bullet, the coordinator-on-Opus bullet and the "How tickets work" list, which the commands and `docs/agents.md` already say. A project that already has a Harness section is unaffected; when `/ticket-init` prints lines to add to an existing section, it now prints only the **Changing the ticket flow** bullet. (CH-55)
+
+### Fixed
+
+- **More grep spellings read credentials.** These grep spellings are now read verbs: `egrep`, `fgrep`, `zgrep` and `ugrep` on a credential path block, as `grep` and `rg` did (was: `egrep TOKEN .env` passed). Other spellings still pass: `ug`, `ggrep`, `zegrep`, `zfgrep`, `bzgrep` (see the known gaps in `docs/guards.md`). In Claude's shell `grep` runs an embedded ugrep, so `ugrep` can be typed directly. `egrep` and `fgrep` keep grep's search-pattern rule (`egrep '.env' README.md` passes); `zgrep` and `ugrep` read every word, so `ugrep '.env' README.md` blocks. A recursive search (`egrep -rn TOKEN .`) is still not seen. (CH-56)
+- **NotebookEdit is guarded.** The edit hook now matches NotebookEdit too (`MultiEdit` stays for older Claude Code versions), with the same `"onFailure": "block"`. Its `notebook_path` gets the Edit asks for protected configs and the board's hooks folder, and a NotebookEdit of a credential path (built-in or `protectedPaths`) blocks. A NotebookEdit with no `notebook_path`, or one that is not a string, asks. Edit and Write decide as before. (CH-56)
 
 ## [1.4.0] - 2026-12-15
 

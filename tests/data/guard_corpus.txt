@@ -1475,8 +1475,40 @@ grep '.env' README.md; cat .env
 grep --file=.env README.md
 === all=allow # gap: sh -c text is one word, as before CH-46
 sh -c "grep '.env' .env"
-=== all=allow # gap: egrep, fgrep, zgrep, ugrep are not read verbs, as before CH-46
+=== all=block # CH-56: egrep, fgrep, zgrep and ugrep are read verbs (was a gap)
 egrep TOKEN .env
+=== all=block
+fgrep TOKEN .env
+=== all=block
+zgrep TOKEN .env
+=== all=block
+ugrep TOKEN .env
+=== all=block
+egrep -n 'BEGIN' ~/.ssh/id_rsa
+=== all=block
+ugrep -n x src/id_ed25519
+=== all=block
+/usr/bin/egrep TOKEN .env.local
+=== all=block
+fgrep '.env' .env
+=== all=block
+egrep README.md -e '.env'
+=== all=allow
+egrep 'TOKEN|KEY' README.md
+=== all=allow
+fgrep -n TOKEN docs/setup.md
+=== all=allow
+zgrep TOKEN logs.gz
+=== all=allow
+ugrep -n TOKEN src/app.py
+=== all=allow # CH-56: egrep and fgrep get grep's search-pattern rule (CH-46)
+egrep '.env' README.md
+=== all=allow
+fgrep -e '.env' docs/setup.md
+=== all=block # CH-56: zgrep and ugrep options differ from grep's, so every word is read
+zgrep '.env' notes.gz
+=== all=block
+ugrep '.env' README.md
 === all=allow # gap: an option value glued without = is not read as a path, as before CH-46
 rg -g.env TOKEN .
 === all=allow # CH-46: cp from a template writes the credential path, reads none
