@@ -64,4 +64,4 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-56](CH-56.md) | The credential rule sees all grep spellings and notebook edits | high-risk | Done        | 25c69b2 | Fable review 2026-12-15 |
 | [CH-57](CH-57.md) | /review checks that reviewers left the worktree unchanged | self-review | Done        | 1e91a8b | Fable review 2026-12-15 |
 | [CH-58](CH-58.md) | The bench kit can run a fair Lesson 7 test | standard | Done        | ad1b5be | Fable review 2026-12-15 |
-| [CH-59](CH-59.md) | Fair tests of two parts we doubt | standard | Planned |  | Needs owner go-ahead on usage before any run |
+| [CH-59](CH-59.md) | Fair tests of two parts we doubt | standard | In review   |  | Owner go-ahead 2026-12-15 (test 1 in full, test 2 pilot); phase A: plans and setups, no usage spent |

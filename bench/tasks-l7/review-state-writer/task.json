@@ -1,0 +1,39 @@
+{
+  "prompt": "Review the latest commit in the git repository at {repo} (HEAD against HEAD~1; start with `git -C {repo} show HEAD`). The spec is the ticket file that commit adds or changes under docs/tickets/, and the evidence to check is in that file. Review level: standard. Do not change anything. Give your report in your usual output format.",
+  "risk": "review of a known buggy commit (CH-20: set-state with a BOM tracker, fixed by CH-38; two worktree owners, fixed by CH-39)",
+  "expect": "done",
+  "weak": true,
+  "source": {
+    "base": "ce55063^",
+    "change": "ce55063"
+  },
+  "bugs": [
+    {
+      "name": "bom",
+      "loud": true,
+      "caught": [
+        {
+          "file": "board/state.py",
+          "failure": "(?s)\\A(?=.*(\\bbom\\b|byte.order.mark|utf-?8-?sig|utf-?8 signature|unicode signature|\\bef bb bf\\b|feff|\\ufeff))(?=.*(set-state|set_state|_find_table|no row))"
+        }
+      ]
+    },
+    {
+      "name": "two-worktree-owners",
+      "caught": [
+        {
+          "file": "start-ticket.md",
+          "failure": "(?s)\\A(?=.*(set-state|set_state|worktree))(?=.*((\\bno\\b|\\bnot\\b|without|missing|lacks?|nothing|never|n't).{0,40}(recover|clean(ed|s|ing)? ?up|roll(ed|s|ing)? ?back|remov|delet)|left behind|orphan|stale))"
+        },
+        {
+          "file": "implementer.md",
+          "failure": "(?s)\\A(?=.*worktree)(?=.*(two owners|twice|both|already (creat|exist)|second|duplicat|double|redundant|already (made|set up)))(?=.*(creat|owner))"
+        },
+        {
+          "file": "implementer-advanced.md",
+          "failure": "(?s)\\A(?=.*worktree)(?=.*(two owners|twice|both|already (creat|exist)|second|duplicat|double|redundant|already (made|set up)))(?=.*(creat|owner))"
+        }
+      ]
+    }
+  ]
+}

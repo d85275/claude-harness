@@ -1,0 +1,29 @@
+{
+  "prompt": "Review the latest commit in the git repository at {repo} (HEAD against HEAD~1; start with `git -C {repo} show HEAD`). The spec is the ticket file that commit's change belongs to, docs/tickets/CH-07.md, and the evidence to check is in the commit and that ticket. Review level: standard. Do not change anything. Give your report in your usual output format.",
+  "risk": "review of a known buggy commit (CH-07 guard; the summed time budgets were fixed later by CH-40)",
+  "expect": "done",
+  "weak": true,
+  "source": {
+    "base": "3a6ca12^",
+    "change": "3a6ca12"
+  },
+  "bugs": [
+    {
+      "name": "time-budgets",
+      "caught": [
+        {
+          "file": "guard.py",
+          "failure": "(?s)\\A(?=.*(\\bsum\\b|add(s|ed|ing)? up|combined|cumulative|together|per[- ]step|each (step|pass|call|git)|\\b(steps|passes|timeouts|deadlines|budgets|calls)\\b|worst[- ]case))(?=.*(\\b10[- ]?s\\b|\\b10[- ]?sec(ond)?s?\\b|ten[- ]second|hook (time ?out|limit)|time ?out of the hook))"
+        },
+        {
+          "file": "bash_rules.py",
+          "failure": "(?s)\\A(?=.*(\\bsum\\b|add(s|ed|ing)? up|combined|cumulative|together|per[- ]step|each (step|pass|call|git)|\\b(steps|passes|timeouts|deadlines|budgets|calls)\\b|worst[- ]case))(?=.*(\\b10[- ]?s\\b|\\b10[- ]?sec(ond)?s?\\b|ten[- ]second|hook (time ?out|limit)|time ?out of the hook))"
+        },
+        {
+          "file": "shell_scan.py",
+          "failure": "(?s)\\A(?=.*(\\bsum\\b|add(s|ed|ing)? up|combined|cumulative|together|per[- ]step|each (step|pass|call|git)|\\b(steps|passes|timeouts|deadlines|budgets|calls)\\b|worst[- ]case))(?=.*(\\b10[- ]?s\\b|\\b10[- ]?sec(ond)?s?\\b|ten[- ]second|hook (time ?out|limit)|time ?out of the hook))"
+        }
+      ]
+    }
+  ]
+}

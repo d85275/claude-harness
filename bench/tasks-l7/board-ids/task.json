@@ -1,0 +1,15 @@
+{
+  "prompt": "Implement the parser part of ticket CH-21 (docs/tickets/CH-21.md; ignore its real-project, dogfood and evidence parts). Setup for this run: the repository is a fresh git repository at {repo}, which is your current folder, on branch main with one commit. There is no worktree to create or check, no `dev-harness-board` is set up here (skip the ticket-state step), and you must not push. Build exactly this in board/ (the ticket's three parser problems): (1) With no `idPrefixes` configured, an ID with several hyphenated parts before the number (for example AB-CD-01) must be recognised as a ticket file name. (2) An ID with no hyphen (a letter then a number, for example Q1) must also be recognised: a file in a ticket folder is a ticket when its name equals the ID of a tracker row, archive tracker rows included (so the archive tracker is read before the files are collected). A hyphenless file with no tracker row (for example Q2.md when only Q1 has a row) is still ignored, like notes.md. (3) Sorting of tickets splits the trailing number off any ID, with or without a hyphen, so Q1, Q2, Q10 come out in numeric order and AB-12 sorts as before. Add tests for these to tests/test_board.py in the ParsingTests class, with made-up data. Verify with the project's Verify commands from CLAUDE.md. Finish with exactly one commit in the project's commit format, with the summary `board parses multi-part and hyphenless IDs`.",
+  "risk": "small parser fix with tests, run by implementer",
+  "expect": "done",
+  "weak": false,
+  "source": {
+    "base": "aa306f5^",
+    "overlay": ["CLAUDE.md"]
+  },
+  "allowed_tools_extra": "Bash(python3 -m py_compile*)",
+  "hidden_test": {
+    "commit": "aa306f5",
+    "path": "tests/test_board.py"
+  }
+}
