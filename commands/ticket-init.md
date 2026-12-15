@@ -1,6 +1,7 @@
 ---
 description: Set up the ticket system (tracker, ticket template, board, Harness section) in a project that has none, or switch a project with existing tickets over after the owner confirms the list of tickets the new board will show. Never overwrites; never edits a ticket; never installs hooks without asking.
 argument-hint: [--dry-run | --check]
+disable-model-invocation: true
 ---
 
 Set up tickets in this project. Arguments: **$ARGUMENTS**

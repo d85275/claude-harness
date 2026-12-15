@@ -60,7 +60,7 @@ Plans start from the code. Before it drafts a contract, `/plan` writes a finding
 
 ## Quickstart
 
-1. In your project, run `/ticket-init` and answer its questions (ticket ID prefix, main branch, and so on). Add `docs/tickets/board.html` to `.gitignore`.
+1. In your project, type `/ticket-init` yourself (Claude cannot start it on its own) and answer its questions (ticket ID prefix, main branch, and so on). Add `docs/tickets/board.html` to `.gitignore`.
 2. Fill in the `## Harness` section it added to `CLAUDE.md`: how to run your tests, your commit format, and what counts as high-risk.
 3. Run `/plan Make search ignore accents`. Approve the plan, and it writes ticket `WEB-1`. Commit the new files.
 4. Run `/start-ticket WEB-1`. The implementer works in the background and reports when it is done.

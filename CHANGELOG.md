@@ -14,6 +14,7 @@ A version's date is set when the owner tags the release; until then it reads `Un
 
 ### Changed
 
+- **`/ticket-init` runs only when you type it.** `commands/ticket-init.md` now sets `disable-model-invocation: true`, so Claude cannot start the one-off setup on its own. The other commands, `/close-ticket` included, stay model-invocable. (CH-54)
 - **Small loop fixes.** Implementers stop and report when the same check still fails after three different attempts, instead of running until `maxTurns`. `/close-ticket` says, when the integrated check fails, that the commit is already on the integration branch and leaves the revert-or-fix-forward choice to the owner (never a reset), and it keeps both entries when parallel tickets conflict in the CHANGELOG's Unreleased section. `/review` uses the ticket's own round limit when it sets one, otherwise 3. (CH-51)
 
 ## [1.3.0] - 2026-12-09
