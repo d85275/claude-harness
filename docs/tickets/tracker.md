@@ -60,3 +60,8 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-52](CH-52.md) | The guard keeps the reviewer agents read-only | high-risk | Done        | 36b2c2f | Owner decision 2026-12-14 |
 | [CH-53](CH-53.md) | The guard checks the Grep tool for credential paths | high-risk | Done        | 820f965 | Owner decision 2026-12-14 |
 | [CH-54](CH-54.md) | /ticket-init runs only when the owner types it | self-review | Done        | dd45d78 | Owner decision 2026-12-14 |
+| [CH-55](CH-55.md) | Docs and prompts match current Claude Code | standard | Planned |  | Fable review 2026-12-15; owner decisions 2026-12-15 |
+| [CH-56](CH-56.md) | The credential rule sees all grep spellings and notebook edits | high-risk | Planned |  | Fable review 2026-12-15 |
+| [CH-57](CH-57.md) | /review checks that reviewers left the worktree unchanged | self-review | Planned |  | Fable review 2026-12-15 |
+| [CH-58](CH-58.md) | The bench kit can run a fair Lesson 7 test | standard | Planned |  | Fable review 2026-12-15 |
+| [CH-59](CH-59.md) | Fair tests of two parts we doubt | standard | Planned |  | Needs owner go-ahead on usage before any run |
