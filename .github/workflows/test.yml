@@ -16,10 +16,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pinned runner images so the matrix does not move under us. If the macOS 3.9 leg fails on the
-        # first run (macos-15 is arm64), fall back to macos-15-intel for 3.9, or make 3.10 the macOS floor.
-        os: [ubuntu-24.04, macos-15]
-        python: ["3.9", "3.13"]   # oldest supported (README Prerequisites) and a recent one
+        # Pinned runner images so the matrix does not move under us. Ubuntu runs the oldest supported
+        # Python (README Prerequisites) and a recent one; macOS runs only the oldest, because GitHub's
+        # macOS runners are often short of capacity and cancel jobs (CH-60).
+        os: [ubuntu-24.04]
+        python: ["3.9", "3.13"]
+        include:
+          - os: macos-15
+            python: "3.9"
     env:
       # The real-git tests isolate HOME and the global git config themselves; this identity is a fallback.
       GIT_AUTHOR_NAME: ci
