@@ -65,3 +65,4 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-57](CH-57.md) | /review checks that reviewers left the worktree unchanged | self-review | Done        | 1e91a8b | Fable review 2026-12-15 |
 | [CH-58](CH-58.md) | The bench kit can run a fair Lesson 7 test | standard | Done        | ad1b5be | Fable review 2026-12-15 |
 | [CH-59](CH-59.md) | Fair tests of two parts we doubt | standard | In progress |  | Owner go-ahead 2026-12-15 (test 1 in full, test 2 pilot); phase A integrated (d264475), phase B runs next |
+| [CH-60](CH-60.md) | CI runs macOS on one Python version | self-review | Planned     |  | Owner option 1, 2026-12-15 (macOS runner cancellations) |
