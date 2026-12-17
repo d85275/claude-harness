@@ -26,7 +26,7 @@ Some tests create real git repositories in the temp folder. If your temp folder 
 
 ## CI
 
-[`.github/workflows/test.yml`](.github/workflows/test.yml) runs the static checks and the full suite on every push to `main` and every pull request, on Ubuntu with Python 3.9 and 3.13 and on macOS with Python 3.9 (one macOS job, because GitHub's macOS runners are often short of capacity). A pull request should pass it.
+[`.github/workflows/test.yml`](.github/workflows/test.yml) runs the static checks and the full suite on every push to `main` and every pull request, on Ubuntu with Python 3.9 and 3.13 and on macOS (Intel runners) with Python 3.9 (one macOS job on the Intel pool, because GitHub's macOS arm64 runners are often short of capacity). A pull request should pass it.
 
 ## How changes are made
 
