@@ -66,3 +66,4 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-58](CH-58.md) | The bench kit can run a fair Lesson 7 test | standard | Done        | ad1b5be | Fable review 2026-12-15 |
 | [CH-59](CH-59.md) | Fair tests of two parts we doubt | standard | In progress |  | Owner go-ahead 2026-12-15 (test 1 in full, test 2 pilot); phase A integrated (d264475), phase B runs next |
 | [CH-60](CH-60.md) | CI runs macOS on one Python version | self-review | Done        | 0113d69 | Owner option 1, 2026-12-15 (macOS runner cancellations) |
+| [CH-61](CH-61.md) | The macOS CI job runs on Intel runners | self-review | Planned     |  | Owner 2026-12-17 (arm64 runner capacity) |
