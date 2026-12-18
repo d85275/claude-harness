@@ -272,7 +272,12 @@ Path(os.environ["CLAUDE_FAKE_LOG"]).open("a").write(json.dumps(
      "mode": argv[argv.index("--permission-mode") + 1]}) + "\\n")
 Path("stats.py").write_text(Path("stats.py").read_text() + "# edited\\n")
 Path("notes.txt").write_text("new file\\n")
-log = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "p" / (sid + ".jsonl")
+if os.environ.get("CLAUDE_FAKE_COMMIT"):
+    import subprocess
+    subprocess.run(["git", "add", "stats.py"], check=True)
+    subprocess.run(["git", "-c", "user.name=fake", "-c", "user.email=fake@example.invalid",
+                    "commit", "-q", "-m", "fake work"], check=True)
+log =Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "p" / (sid + ".jsonl")
 log.parent.mkdir(parents=True, exist_ok=True)
 log.write_text('{"type": "assistant", "text": "searched everything"}\\n')
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "num_turns": 2,
@@ -391,6 +396,35 @@ class ArmsAndPlanTest(unittest.TestCase):
             self.assertIn("| | a | b |", report)
             self.assertIn("| | b | a |", report)  # columns follow the run order
             self.assertTrue((out / "summary.txt").is_file())
+
+    def test_committed_work_is_saved_and_a_relative_tasks_dir_finds_the_check(self):
+        """CH-62: the session commits its work (as the implementer does) and --tasks-dir is
+        relative. The diff must hold the committed change, and the check must run."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            bindir = tmp / "bin"
+            bindir.mkdir()
+            fake = bindir / "claude"
+            fake.write_text(FAKE_CLAUDE % {"python": sys.executable}, encoding="utf-8")
+            fake.chmod(0o755)
+            out = tmp / "out"
+            env = {"PATH": str(bindir) + os.pathsep + os.environ["PATH"],
+                   "CLAUDE_CONFIG_DIR": str(tmp / "cfg"), "CLAUDE_FAKE_LOG": str(tmp / "c"),
+                   "CLAUDE_FAKE_COMMIT": "1"}
+            rel = os.path.relpath(bench.TASKS_DIR, os.getcwd())
+            self.assertFalse(Path(rel).is_absolute())
+            with mock.patch.dict(os.environ, env):
+                code, _, err = self.run_main(
+                    ["--yes-spend", "--task", "fix-bug", "--repeat", "1", "--arm", "a=none",
+                     "--arm", "b=none", "--tasks-dir", rel, "--plan", write_plan(tmp, 2),
+                     "--out", str(out)])
+            self.assertEqual(code, 0, err)
+            for r in bench.load_rows(out / "results.jsonl"):
+                work = Path(r["work_dir"])
+                self.assertIn("# edited", (work / "diff.patch").read_text())
+                self.assertIn("fake work", (work / "commits.txt").read_text())
+                self.assertNotIn("can't open file", r["check_note"])
+                self.assertNotIn("No such file", r["check_note"])
 
     def test_search_check_reads_the_session_log(self):
         task = next(t for t in bench.discover_tasks() if t.name == "search")

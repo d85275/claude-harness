@@ -86,6 +86,8 @@ def check_source(name, src):
 
 def discover_tasks(tasks_dir=TASKS_DIR):
     """Return the tasks under tasks_dir, sorted by name. Raises ValueError on a bad task."""
+    # absolute, because the check runs with the temp repo as its current folder (CH-62)
+    tasks_dir = Path(tasks_dir).resolve()
     tasks = []
     for d in sorted(Path(tasks_dir).iterdir()) if Path(tasks_dir).is_dir() else []:
         if not d.is_dir() or d.name.startswith((".", "_")):
@@ -450,17 +452,21 @@ def find_session_log(session_id):
     return next(iter(sorted(base.glob("*/%s.jsonl" % session_id))), None)
 
 
-def save_work(repo, session_id, answer, work):
-    """Keep what the run produced before the temp repo goes: the diff of tracked files,
-    the new files, the answer and the full session log. Returns notes about anything
-    that could not be saved. Never raises."""
+def save_work(repo, session_id, answer, work, base=None):
+    """Keep what the run produced before the temp repo goes: the diff of tracked files
+    against the starting commit `base` (so work the session committed is kept too), the
+    commits it made, the new files, the answer and the full session log. Returns notes
+    about anything that could not be saved. Never raises."""
     notes = []
     work.mkdir(parents=True, exist_ok=True)
     (work / "answer.txt").write_text(answer, encoding="utf-8")
     try:
         env = run_env()
-        (work / "diff.patch").write_text(git(repo, "diff", "HEAD", "--binary", env=env).stdout,
-                                         encoding="utf-8")
+        (work / "diff.patch").write_text(
+            git(repo, "diff", base or "HEAD", "--binary", env=env).stdout, encoding="utf-8")
+        if base:
+            (work / "commits.txt").write_text(
+                git(repo, "log", "--stat", "%s..HEAD" % base, env=env).stdout, encoding="utf-8")
         new = git(repo, "ls-files", "-o", "--exclude-standard", "-z", env=env).stdout
         for name in filter(None, new.split("\0")):
             src = Path(repo) / name
@@ -481,7 +487,8 @@ def run_one(task, arm, rep, args, claude):
     assert Path(tmp).resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
     try:
         repo = make_repo(task, tmp)
-        agent = (getattr(args, "arm_agents", None) or {}).get(arm_name)
+        base = git(repo, "rev-parse", "HEAD", env=run_env()).stdout.strip()
+        agent =(getattr(args, "arm_agents", None) or {}).get(arm_name)
         cmd = build_command(task, plugin_dir, args.model, args.max_budget_usd, claude,
                             args.permission_mode, agent=agent, repo=repo)
         start = time.monotonic()
@@ -499,7 +506,7 @@ def run_one(task, arm, rep, args, claude):
         result_file.write_text(parsed["result"], encoding="utf-8")
         # work is saved first: the check may read the session log copy
         work = Path(args.out) / "work" / task.name / ("%s-%d" % (arm_name, rep))
-        notes = save_work(repo, parsed["session_id"], parsed["result"], work)
+        notes = save_work(repo, parsed["session_id"], parsed["result"], work, base=base)
         log = find_session_log(parsed["session_id"])
         saved_log = None
         if log:
