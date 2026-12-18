@@ -64,7 +64,7 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-56](CH-56.md) | The credential rule sees all grep spellings and notebook edits | high-risk | Done        | 25c69b2 | Fable review 2026-12-15 |
 | [CH-57](CH-57.md) | /review checks that reviewers left the worktree unchanged | self-review | Done        | 1e91a8b | Fable review 2026-12-15 |
 | [CH-58](CH-58.md) | The bench kit can run a fair Lesson 7 test | standard | Done        | ad1b5be | Fable review 2026-12-15 |
-| [CH-59](CH-59.md) | Fair tests of two parts we doubt | standard | In progress |  | Owner go-ahead 2026-12-15 (test 1 in full, test 2 pilot); phase A integrated (d264475), phase B runs next |
+| [CH-59](CH-59.md) | Fair tests of two parts we doubt | standard | Done        | d264475 | Owner go-ahead 2026-12-15 (test 1 in full, test 2 pilot); phase A integrated (d264475), phase B runs next |
 | [CH-60](CH-60.md) | CI runs macOS on one Python version | self-review | Done        | 0113d69 | Owner option 1, 2026-12-15 (macOS runner cancellations) |
 | [CH-61](CH-61.md) | The macOS CI job runs on Intel runners | self-review | Done        | d4ea346 | Owner 2026-12-17 (arm64 runner capacity) |
 | [CH-62](CH-62.md) | The bench kit finds its check and keeps committed work | self-review | Done        | 8d29c3f | CH-59 smoke run, 2026-12-18 |
