@@ -26,7 +26,7 @@ Some tests create real git repositories in the temp folder. If your temp folder 
 
 ## CI
 
-[`.github/workflows/test.yml`](.github/workflows/test.yml) runs the static checks and the full suite on every push to `main` and every pull request, on Ubuntu with Python 3.9 and 3.13 and on macOS (Intel runners) with Python 3.9 (one macOS job on the Intel pool, because GitHub's macOS arm64 runners are often short of capacity). A pull request should pass it.
+[`.github/workflows/test.yml`](.github/workflows/test.yml) runs the static checks and the full suite on every push to `main` and every pull request, on Ubuntu with Python 3.9 and 3.13 and on macOS (Intel runners) with Python 3.9 (one macOS job on the Intel pool, because GitHub's macOS arm64 runners are often short of capacity). The Intel runner is slower, so it sets `DEV_HARNESS_TIMING_SCALE=2`, which doubles the guard tests' CPU-time limits. Locally the scale is 1. A pull request should pass it.
 
 ## How changes are made
 

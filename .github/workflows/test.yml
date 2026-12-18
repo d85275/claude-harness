@@ -20,13 +20,16 @@ jobs:
         # Python (README Prerequisites) and a recent one; macOS runs only the oldest, because GitHub's
         # macOS runners are often short of capacity and cancel jobs (CH-60). The macOS job uses the Intel
         # pool, because arm64 jobs were not acquired even one at a time (CH-61). GitHub plans to retire
-        # the macos-15-intel image in 2027; revisit this then.
+        # the macos-15-intel image in 2027; revisit this then. That runner is slower, so it doubles the
+        # guard tests' CPU-time limits (timing_scale, CH-63); every other job keeps them as they are.
         os: [ubuntu-24.04]
         python: ["3.9", "3.13"]
         include:
           - os: macos-15-intel
             python: "3.9"
+            timing_scale: "2"
     env:
+      DEV_HARNESS_TIMING_SCALE: ${{ matrix.timing_scale || '1' }}
       # The real-git tests isolate HOME and the global git config themselves; this identity is a fallback.
       GIT_AUTHOR_NAME: ci
       GIT_AUTHOR_EMAIL: ci@example.invalid

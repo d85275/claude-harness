@@ -14,6 +14,17 @@ import unittest
 GUARD = os.path.join(os.path.dirname(__file__), "..", "hooks", "scripts", "guard.py")
 
 
+def timing_scale(env=None):
+    """How much slower than a normal machine this runner is allowed to be, for the CPU-time
+    limits in assertFast. Set by CI on a slow runner (DEV_HARNESS_TIMING_SCALE, CH-63);
+    1 everywhere else. A value below 1 or not a number is an error, never a silent 1."""
+    raw = (os.environ if env is None else env).get("DEV_HARNESS_TIMING_SCALE", "1")
+    scale = float(raw)  # ValueError on a non-number
+    if not scale >= 1:  # also rejects nan
+        raise ValueError(f"DEV_HARNESS_TIMING_SCALE must be at least 1, got {raw!r}")
+    return scale
+
+
 def run(mode, tool_input, cwd, env=None):
     payload = json.dumps({"tool_input": tool_input, "cwd": cwd})
     proc = subprocess.run([sys.executable, "-I", GUARD, mode], input=payload,
@@ -155,8 +166,16 @@ class CostTests(GuardTestCase):
     def assertFast(self, cmd, limit=1.0, allowed=("allow", "ask"), policy="ask"):
         result, seconds, _ = self.inproc(cmd, policy)
         self.assertIn(result, allowed)
-        self.assertLess(seconds, limit, f"{seconds:.2f}s for {cmd[:60]!r}")
+        limit *= timing_scale()
+        self.assertLess(seconds, limit, f"{seconds:.2f}s for {cmd[:60]!r} (limit {limit:.2f}s)")
         return result
+
+    def test_timing_scale_defaults_to_one_and_rejects_bad_values(self):
+        self.assertEqual(timing_scale({}), 1.0)
+        self.assertEqual(timing_scale({"DEV_HARNESS_TIMING_SCALE": "2"}), 2.0)
+        for bad in ("0.5", "0", "-1", "nan", "fast", ""):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                timing_scale({"DEV_HARNESS_TIMING_SCALE": bad})
 
     def test_many_eval_words_are_cheap(self):
         body = "\n".join(f"- eval run {i}: eval score improved" for i in range(50))
