@@ -53,7 +53,7 @@ CH-01 is done (c2efe7d). CH-02 is done (ef867a1). CH-03 is done (b999c7d). CH-08
 - trim the Harness template, and keep the mobile checks in the agents until a fair test;
 - 1.4.0 ships now.
 
-Tickets CH-55 to CH-59 are planned for 1.5.0, one at a time. CH-59 runs only after the owner's go-ahead on usage. Owner decisions 2026-12-14: `/close-ticket` stays model-invocable; keep the `.worktrees/<id>` convention rather than Claude Code's `isolation: worktree` (option for later); move `commands/` to `skills/` only when a command is next rewritten. Then: CH-09 (feature-branch pushes).
+CH-55 to CH-63 are done for 1.5.0. CH-59 results: keep the implementer's Files and shell paragraph (5/5 zero-denial sessions with it, 0/5 without); the silent-failure-hunter pilot caught none of 3 known bugs, so no full test 2, and the hunter stays (owner, 2026-12-18). CI runs Ubuntu 3.9 and 3.13 plus one `macos-15-intel` 3.9 job (CH-60, CH-61, CH-63). **1.5.0** bumped (2026-12-19); the owner pushes and tags `v1.5.0`. Owner decisions 2026-12-14: `/close-ticket` stays model-invocable; keep the `.worktrees/<id>` convention rather than Claude Code's `isolation: worktree` (option for later); move `commands/` to `skills/` only when a command is next rewritten. Then: CH-09 (feature-branch pushes).
 
 ## Owner decisions
 
