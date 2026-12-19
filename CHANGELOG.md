@@ -4,6 +4,12 @@ All notable changes to the `dev-harness` plugin. The format follows [Keep a Chan
 
 A version's date is set when the owner tags the release; until then it reads `Unreleased`. Earlier versions were not tagged; their dates are commit dates. Ticket IDs in parentheses point at [`docs/tickets/`](docs/tickets/).
 
+## [Unreleased]
+
+### Fixed
+
+- **`/sync` reports the old Files and shell line.** It offered the line only when the bullet was missing, so a project with the line from before 1.5.0, which says to search with the Grep and Glob tools, got no report, although the 1.5.0 notes said it would. It now reports that bullet as out of date and offers the current line to replace it. It still edits nothing. (CH-64)
+
 ## [1.5.0] - 2026-12-19
 
 From the 2026-12-15 Fable review:

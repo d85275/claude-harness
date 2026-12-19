@@ -69,4 +69,4 @@ States: `Planned`, `In progress`, `In review`, `Fixing`, `Owner check`, `Done`, 
 | [CH-61](CH-61.md) | The macOS CI job runs on Intel runners | self-review | Done        | d4ea346 | Owner 2026-12-17 (arm64 runner capacity) |
 | [CH-62](CH-62.md) | The bench kit finds its check and keeps committed work | self-review | Done        | 8d29c3f | CH-59 smoke run, 2026-12-18 |
 | [CH-63](CH-63.md) | Guard timing tests allow a slower CI runner | self-review | Done        | 9d80dd6 | macOS Intel CI run 96e21c2, 2026-12-18 |
-| [CH-64](CH-64.md) | /sync offers the new Files and shell line over the old one | self-review | Planned     |  | Owner ok 2026-12-19, for 1.5.1 |
+| [CH-64](CH-64.md) | /sync offers the new Files and shell line over the old one | self-review | In progress |  | Owner ok 2026-12-19, for 1.5.1 |

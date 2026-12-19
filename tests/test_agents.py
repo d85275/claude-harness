@@ -222,6 +222,12 @@ class MainSessionRulesTextTest(unittest.TestCase):
         self.assertIn(self.LINE, text)
         self.assertIn("Never add it yourself", text)
 
+    def test_sync_offers_replacement_for_the_old_line(self):
+        # CH-64: a bullet from before 1.5.0 names the Grep or Glob tool; /sync reports it.
+        text = self.read("commands/sync.md")
+        self.assertIn("search with the Grep tool or the Glob tool", text)
+        self.assertIn("report it as out of date and offer this exact line to replace it", text)
+
     def test_docs_and_changelog_mention_it(self):
         self.assertIn("Harness section", self.read("docs/agents.md"))
         log = self.read("CHANGELOG.md")
