@@ -4,7 +4,9 @@ All notable changes to the `dev-harness` plugin. The format follows [Keep a Chan
 
 A version's date is set when the owner tags the release; until then it reads `Unreleased`. Earlier versions were not tagged; their dates are commit dates. Ticket IDs in parentheses point at [`docs/tickets/`](docs/tickets/).
 
-## [Unreleased]
+## [1.5.1] - 2026-12-19
+
+Run `/sync` in a project after `/plugin update dev-harness`: it now also flags a **Files and shell** line from before 1.5.0.
 
 ### Fixed
 
