@@ -11,6 +11,7 @@ Run `/sync` in a project after `/plugin update dev-harness`: it now also flags a
 ### Fixed
 
 - **`/sync` reports the old Files and shell line.** It offered the line only when the bullet was missing, so a project with the line from before 1.5.0, which says to search with the Grep and Glob tools, got no report, although the 1.5.0 notes said it would. It now reports that bullet as out of date and offers the current line to replace it. It still edits nothing. (CH-64)
+- **The other CPU-time test limits allow the slower CI runner.** `DEV_HARNESS_TIMING_SCALE` now also scales the limits in `test_fail_open.py` and `test_data_heredoc_rules.py`, after one went over on macOS Intel (3.09 s against 3 s). Test-only. (CH-65)
 
 ## [1.5.0] - 2026-12-19
 

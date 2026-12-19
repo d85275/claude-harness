@@ -18,6 +18,9 @@ sys.path.insert(0, SCRIPTS)
 import bash_rules  # noqa: E402
 import harness_config  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_guard import timing_scale  # noqa: E402  (CH-65: slower CI runners)
+
 
 def run_guard(mode, payload, script=GUARD, env=None, raw=None):
     base = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
@@ -362,7 +365,7 @@ class SizeCapTests(TempCase):
         with mock.patch.object(bash_rules, "CREDENTIAL_SECONDS", 0.3):
             start = time.process_time()  # CPU time: the deadline is the point, not the wall clock
             result = bash_rules.check(cmd, cfg, self.cwd, [self.cwd, self.tmp])
-        self.assertLess(time.process_time() - start, 3)
+        self.assertLess(time.process_time() - start, 3 * timing_scale())
         self.assertEqual(result[0], "ask")
         self.assertIn("too large to check", result[1])
 
@@ -373,7 +376,7 @@ class SizeCapTests(TempCase):
         with self.no_deadline():
             start = time.process_time()
             bash_rules.check(cmd, cfg, self.cwd, [self.cwd, self.tmp])
-        self.assertLess(time.process_time() - start, 3)
+        self.assertLess(time.process_time() - start, 3 * timing_scale())
 
     def test_hit_before_the_deadline_still_blocks_in_a_big_command(self):
         cfg = dict(harness_config.DEFAULTS, protectedPaths=["zone/**"])
@@ -401,7 +404,7 @@ class SizeCapTests(TempCase):
         result = bash_rules.check("cat " + "a" * 1_000_000, dict(harness_config.DEFAULTS),
                                   self.cwd, [])
         self.assertEqual(result[0], "ask")
-        self.assertLess(time.process_time() - start, 2)
+        self.assertLess(time.process_time() - start, 2 * timing_scale())
 
 
 class WarningDedupTests(TempCase):

@@ -13,6 +13,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "hooks", "scrip
 import bash_rules  # noqa: E402
 import harness_config  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_guard import timing_scale  # noqa: E402  (CH-65: slower CI runners)
+
 KEY = "/tmp/AuthKey_AB.p8"
 RESET = "killall Simulator"
 
@@ -49,7 +52,7 @@ class DataHeredocRuleTests(unittest.TestCase):
                 mock.patch.object(bash_rules, "CREDENTIAL_SECONDS", 60):
             start = time.process_time()
             self.assertEqual(self.decision(cmd), "allow")
-            self.assertLess(time.process_time() - start, 3)
+            self.assertLess(time.process_time() - start, 3 * timing_scale())
             self.assertEqual(self.decision(cmd + f"\ncat {KEY}"), "block")
 
     def test_over_the_cap_nothing_is_exempt(self):
